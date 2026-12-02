@@ -403,6 +403,14 @@ export async function saveDailySeries(
     await db.batch(statements.slice(offset, offset + 100));
 }
 
+/** The first day any stored daily series covers ("day 0" on the page), or null. */
+export async function loadDayZero(db: D1Database): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT MIN(coverage_start) AS day FROM daily_series")
+    .first<{ day: string | null }>();
+  return row?.day ?? null;
+}
+
 export async function loadDailySeries(
   db: D1Database,
   start: string,
