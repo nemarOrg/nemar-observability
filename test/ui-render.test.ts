@@ -42,10 +42,10 @@ describe("dashboard shell", () => {
       ["overview", "overview"],
       ["trends", "overview"],
       ["usage", "usage"],
-      ["viewer", "viewer"],
       ["reach", "reach"],
       ["datasets", "datasets"],
       ["pipelines", "pipelines"],
+      ["viewer", "viewer"],
     ]);
     // Every tab link points at a section that is its own tab.
     for (const section of DASHBOARD_SECTIONS) expect(tabs).toContainEqual([section.id, section.id]);
@@ -57,10 +57,10 @@ describe("dashboard shell", () => {
     expect(DASHBOARD_SECTIONS.map((s) => s.id)).toEqual([
       "overview",
       "usage",
-      "viewer",
       "reach",
       "datasets",
       "pipelines",
+      "viewer",
     ]);
     for (const section of DASHBOARD_SECTIONS) {
       expect(html).toContain(`href="#${section.id}" data-nav-link>${section.label}</a>`);
@@ -91,7 +91,7 @@ describe("dashboard shell", () => {
     expect(overview).toContain('id="data-timeline"');
     const usage = html.slice(
       html.indexOf('<section id="usage"'),
-      html.indexOf('<section id="viewer"'),
+      html.indexOf('<section id="reach"'),
     );
     expect(usage).toContain('<dl id="all-time" class="alltime-grid" aria-busy="true">');
     expect(usage).toContain(">All time</h2>");

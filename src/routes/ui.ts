@@ -119,10 +119,10 @@ const PARTNERS: ChromeLink[] = [
 export const DASHBOARD_SECTIONS = [
   { id: "overview", label: "Overview" },
   { id: "usage", label: "Usage" },
-  { id: "viewer", label: "Signal viewer" },
   { id: "reach", label: "Reach" },
   { id: "datasets", label: "Catalog" },
   { id: "pipelines", label: "Pipelines" },
+  { id: "viewer", label: "Signal viewer" },
 ] as const;
 
 const icon = (paths: string[], cls = "icon") =>
@@ -304,14 +304,6 @@ export function renderDashboardPage(): string {
       <div id="usage-snapshot" class="stack">${GRID_SKELETON}</div>
     </section>
 
-    <section id="viewer" data-tab="viewer" class="coming-soon" aria-labelledby="viewer-title">
-      <div class="soon-card">
-        <span class="scope-chip soon-chip">Coming soon</span>
-        <h2 id="viewer-title">How is the signal viewer used?</h2>
-        <p>This tab will show how often the signal viewer opens on nemar.org, and how often other sites load it embedded in their pages. Embed loads are already being recorded, so that history will be here when the tab opens.</p>
-      </div>
-    </section>
-
     <section id="reach" data-tab="reach" aria-labelledby="reach-title">
       <div class="section-head">
         <div>
@@ -355,6 +347,28 @@ export function renderDashboardPage(): string {
       </div>
       <p id="health-meta" class="health-meta">Loading the latest snapshot.</p>
       <div id="sections" class="health-grid">${GRID_SKELETON}</div>
+    </section>
+    <section id="viewer" data-tab="viewer" aria-labelledby="viewer-title">
+      <div class="section-head">
+        <div>
+          <h2 id="viewer-title">How is the signal viewer used?</h2>
+          <p class="section-lede">Times the viewer opened on nemar.org, and what people did in it.</p>
+        </div>
+        <div class="section-tools">
+          ${RANGE_CHIP}
+          ${info("What these count", "Opens and interactions come from website analytics on nemar.org pages, recorded unless the visitor has opted out. Loads of the viewer embedded on other sites are a different measure, counted by NEMAR's servers; they will be shown here separately and never added to these.")}
+        </div>
+      </div>
+      <div class="viewer-grid">
+        <div id="viewer-first" aria-busy="true">${GRID_SKELETON}</div>
+        <article class="card soon-card" aria-labelledby="viewer-soon-title">
+          <div class="card-head">
+            <h3 id="viewer-soon-title" class="card-title">Embedded on other sites</h3>
+            <span class="scope-chip soon-chip">Coming soon</span>
+          </div>
+          <p class="fine">How often other sites load the viewer in their own pages. NEMAR's servers already count these loads, so the history will be here when this opens.</p>
+        </article>
+      </div>
     </section>
   </main>
   <footer class="site-footer">

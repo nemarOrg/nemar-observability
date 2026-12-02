@@ -19,8 +19,8 @@ The range-aware audience panel reports Umami visitors as anonymous unique-sessio
 
 ### The Signal viewer entry
 
-Shown as a Coming soon tab for now (December 2026), until the viewer is in wider use; the embed counting, `/api/embeds`, and the `embed-sites` drill-down keep running, so the history is intact when the section returns (restore it by reverting the commit that removed it).
-When shown, it is a section of its own with a First-party and a Third-party filter.
+The last tab. It shows first-party use (viewer opens and interactions on nemar.org, from website analytics events, which need `UMAMI_EVENTS_COVERAGE_START`); third-party embed loads are shown as Coming soon for now (December 2026), until the viewer is in wider use. The embed counting, `/api/embeds`, and the `embed-sites` drill-down keep running, so that history is intact when the third-party view returns (restore it from commit `b646d2e^`, the version before it was taken off the page).
+When the third-party view returns, the two halves are:
 First-party is viewer opens and interactions on nemar.org, from website analytics events, recorded unless the visitor has opted out.
 Third-party is page loads of the embeddable viewer on other sites, counted by NEMAR's own servers: loads per day split into embedded, opened directly and other requests, counts of embedding sites, and the top embedded datasets.
 The two measure different things, viewer mounts on our pages and embed page loads on partner pages, and are never added together.

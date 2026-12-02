@@ -372,24 +372,70 @@ describe("dashboard page in a real DOM", () => {
     }
   });
 
-  test("the signal viewer tab says coming soon and asks for nothing; its data is still recorded", async () => {
-    const html = renderDashboardPage();
-    const viewer = html.slice(
-      html.indexOf('<section id="viewer"'),
-      html.indexOf('<section id="reach"'),
-    );
-    expect(viewer).toContain("Coming soon");
-    expect(html).toContain('href="#viewer" data-nav-link>Signal viewer</a>');
-    // The page never asks for embed loads; the API route itself stays.
-    const asked: string[] = [];
-    const route: Route = async (request, env) => {
-      asked.push(new URL(request.url).pathname);
-      return direct(request, env);
+  // The signal viewer tab: first-party use from website analytics, and the
+  // third-party embed loads as coming soon (still recorded, not yet drawn).
+  describe("the signal viewer tab", () => {
+    const viewerRoute = (eventMetrics: unknown, asked: string[]): Route => {
+      const week = JSON.parse(JSON.stringify(audienceWeek.response));
+      if (eventMetrics) week.umami.event_metrics = eventMetrics;
+      return async (request, env) => {
+        const url = new URL(request.url);
+        asked.push(url.pathname);
+        if (!url.pathname.endsWith("/audience")) return direct(request, env);
+        return new Response(JSON.stringify(week), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
     };
-    const { document, errors } = await openPage(false, route);
-    await until(() => !busy(document, "kpis"), "the overview");
-    expect(asked.some((p) => p.endsWith("/embeds"))).toBe(false);
-    expect(errors).toEqual([]);
+
+    test("is the last tab, and shows embeds as coming soon without asking for them", async () => {
+      const html = renderDashboardPage();
+      const nav = html.slice(html.indexOf('<nav class="section-nav"'));
+      expect(nav.indexOf('href="#pipelines"')).toBeLessThan(nav.indexOf('href="#viewer"'));
+      const viewer = html.slice(html.indexOf('<section id="viewer"'), html.indexOf("</main>"));
+      expect(viewer).toContain("Embedded on other sites");
+      expect(viewer).toContain("Coming soon");
+      const asked: string[] = [];
+      const { document, errors } = await openPage(false, viewerRoute(null, asked));
+      await until(
+        () => text(document, "viewer-first").includes("On nemar.org"),
+        "the first-party card",
+      );
+      expect(asked.some((p) => p.endsWith("/embeds"))).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    test("without verified event tracking it says unknown, never zero", async () => {
+      const { document, errors } = await openPage(false, viewerRoute(null, []));
+      await until(
+        () => text(document, "viewer-first").includes("On nemar.org"),
+        "the first-party card",
+      );
+      expect(text(document, "viewer-first")).toContain("unknown, not zero");
+      expect(text(document, "viewer-first")).not.toMatch(/Viewer opens\s*0/);
+      expect(errors).toEqual([]);
+    });
+
+    test("with event metrics it shows opens and interactions, and their sessions", async () => {
+      const metrics = {
+        status: "available",
+        coverage: { start: "2026-09-29", end: "2026-09-29" },
+        metrics: [
+          { name: "viewer_open", events: 412, visitors: 157 },
+          { name: "viewer_interaction", events: 2380, visitors: 96 },
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "viewer-first").includes("Viewer opens"), "the figures");
+      const shown = text(document, "viewer-first");
+      expect(shown).toContain("Viewer opens412");
+      expect(shown).toContain("Sessions that opened it157");
+      expect(shown).toContain("Interactions2,380");
+      expect(shown).toContain("Sessions that interacted96");
+      expect(errors).toEqual([]);
+    });
   });
 
   test("with no stored series the page opens on the last 30 days", async () => {

@@ -64,6 +64,27 @@ function createLatestGuard() {
   };
 }
 
+// ---------- signal viewer ----------
+// The first-party figures: viewer opens and interactions on nemar.org, read from the
+// audience answer's website event metrics (the embed sends nothing to website
+// analytics, so these are first-party by construction). A figure the source did
+// not measure is null, never zero.
+function viewerEventFigure(rows, name) {
+  const row = rows.find(function (m) { return m && m.name === name; });
+  function count(value) { return typeof value === "number" && Number.isFinite(value) ? value : null; }
+  return { events: row ? count(row.events) : null, visitors: row ? count(row.visitors) : null };
+}
+function viewerFirstParty(payload) {
+  const report = payload && payload.umami ? payload.umami.event_metrics : null;
+  const rows = report && Array.isArray(report.metrics) ? report.metrics : [];
+  return {
+    status: report && typeof report.status === "string" ? report.status : "unavailable",
+    coverage: report && report.coverage && report.coverage.start && report.coverage.end ? report.coverage : null,
+    note: report && typeof report.note === "string" ? report.note : "",
+    opens: viewerEventFigure(rows, "viewer_open"),
+    interactions: viewerEventFigure(rows, "viewer_interaction")
+  };
+}
 // ---------- snapshot lookups ----------
 function metricIndex(snap) {
   const index = {};
