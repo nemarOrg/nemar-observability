@@ -54,7 +54,7 @@ export interface AudienceResponse {
    * Umami country eligibility for the requested range. Each source's
    * country_coverage is authoritative for that source's map rows.
    */
-  country_breakdown_scope: "single_completed_day" | "multi_day" | "in_progress_day" | "future_day";
+  country_breakdown_scope: "completed_days" | "in_progress_day" | "future_day";
   umami: {
     status: AudienceSourceStatus;
     coverage: AudienceCoverage | null;
