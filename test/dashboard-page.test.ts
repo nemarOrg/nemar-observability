@@ -340,6 +340,30 @@ describe("dashboard page in a real DOM", () => {
     expect(errors).toEqual([]);
   });
 
+  test("tabs show one group at a time and follow the address", async () => {
+    const { window, document, errors } = await openPage(false);
+    const active = () =>
+      Array.from(document.querySelectorAll("main > section.is-active-tab")).map(
+        (s) => (s as unknown as { id: string }).id,
+      );
+    // The page opens on Overview: the headline band and the trends.
+    expect(active()).toEqual(["overview", "trends"]);
+    const tabLink = (id: string) =>
+      document.querySelector(`.section-nav a[href="#${id}"]`) as unknown as {
+        click(): void;
+        getAttribute(n: string): string | null;
+      };
+    tabLink("reach").click();
+    expect(active()).toEqual(["reach"]);
+    expect(tabLink("reach").getAttribute("aria-current")).toBe("page");
+    expect(window.location.hash).toBe("#reach");
+    // An address naming the hours explorer's view opens the Catalog tab.
+    window.location.hash = "#hours=EEG:16";
+    await until(() => active()[0] === "datasets", "the catalog tab");
+    expect(document.body.dataset.tab).toBe("datasets");
+    expect(errors).toEqual([]);
+  });
+
   test("with no stored series the page opens on the last 30 days", async () => {
     const { document, errors } = await openPage(false);
     await until(

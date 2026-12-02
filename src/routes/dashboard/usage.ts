@@ -344,11 +344,18 @@ function renderDataTimeline() {
   const today = todayUtc();
   const span = Math.max(1, rangeDays(state.dayZero, today) - 1);
   root.appendChild(el("p", "timeline-title", "Day 0 is " + longDay(state.dayZero) + ", " + plural(rangeDays(state.dayZero, today) - 1, "day", "days") + " ago"));
+  const trace = drawHeroTrace(today, span);
+  if (trace) root.appendChild(trace);
   const track = el("ol", "timeline-track");
   track.setAttribute("aria-label", "When each daily source began");
+  // A mark too close to the one before it puts its label above the line, so
+  // neighbors never overlap on a narrow screen.
+  let lastBelow = -1;
   marks.forEach(function (mark, i) {
-    const item = el("li", "timeline-mark" + (i === 0 ? " is-first" : ""));
     const at = (rangeDays(state.dayZero, mark.day) - 1) / span;
+    const crowded = i > 0 && at - lastBelow < 0.3;
+    if (!crowded) lastBelow = at;
+    const item = el("li", "timeline-mark" + (i === 0 ? " is-first" : "") + (crowded ? " is-above" : ""));
     item.style.left = (Math.min(1, Math.max(0, at)) * 100).toFixed(2) + "%";
     item.appendChild(el("span", "timeline-dot"));
     item.appendChild(el("span", "timeline-label", mark.label));
@@ -362,6 +369,34 @@ function renderDataTimeline() {
   now.appendChild(el("span", "timeline-date", shortDay(today)));
   track.appendChild(now);
   root.appendChild(track);
+}
+// Behind the headline, the daily series that reaches back to day 0 drawn as a
+// recording trace: log-scaled so a spike day does not flatten the rest, broken
+// where a day is missing. Decoration only (aria-hidden); the charts carry the
+// values.
+// It shares the timeline's scale, so each electrode sits under the day its
+// source began.
+function drawHeroTrace(today, span) {
+  const series = ((state.archive && state.archive.series) || []).filter(function (s) { return s.coverage_start === state.dayZero; })[0];
+  if (!series) return null;
+  const values = pointValues(series);
+  const positive = [];
+  values.forEach(function (v) { if (v > 0) positive.push(Math.log(v)); });
+  if (positive.length < 2) return null;
+  const lo = Math.min.apply(null, positive); const hi = Math.max.apply(null, positive);
+  const range = hi - lo || 1;
+  let d = ""; let pen = false;
+  for (let day = state.dayZero, i = 0; day <= today; day = shiftDay(day, 1), i++) {
+    const v = values.get(day);
+    if (!(v > 0)) { pen = false; continue; }
+    const x = (i / span) * 1000;
+    const y = 148 - ((Math.log(v) - lo) / range) * 112;
+    d += (pen ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    pen = true;
+  }
+  const svg = svgEl("svg", { class: "hero-trace", viewBox: "0 0 1000 160", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
+  svg.appendChild(svgEl("path", { d: d, class: "hero-trace-line" }));
+  return svg;
 }
 function seriesTimelineLabel(series) {
   const key = String(series.section || "").toLowerCase();

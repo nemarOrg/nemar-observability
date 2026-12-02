@@ -33,10 +33,29 @@ describe("public dashboard page", () => {
 describe("dashboard shell", () => {
   const html = renderDashboardPage();
 
+  test("each tab names the sections it shows; the trends belong to Overview", () => {
+    const tabs = [...html.matchAll(/<section id="([^"]+)"[^>]*data-tab="([^"]+)"/g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
+    expect(tabs).toEqual([
+      ["overview", "overview"],
+      ["trends", "overview"],
+      ["usage", "usage"],
+      ["viewer", "viewer"],
+      ["reach", "reach"],
+      ["datasets", "datasets"],
+      ["pipelines", "pipelines"],
+    ]);
+    // Every tab link points at a section that is its own tab.
+    for (const section of DASHBOARD_SECTIONS) expect(tabs).toContainEqual([section.id, section.id]);
+    expect(CLIENT_JS).toContain("function tabForHash(hash)");
+    expect(CLIENT_JS).toContain('history.pushState(null, "", "#" + tab)');
+  });
+
   test("the top bar links every section and every anchor has a target", () => {
     expect(DASHBOARD_SECTIONS.map((s) => s.id)).toEqual([
       "overview",
-      "trends",
       "usage",
       "viewer",
       "reach",
@@ -63,7 +82,13 @@ describe("dashboard shell", () => {
       html.indexOf('<section id="usage"'),
     );
     expect(trends).toContain('id="series"');
-    expect(trends).toContain('id="data-timeline"');
+    // The day-0 timeline and its trace sit in the overview's band.
+    const overview = html.slice(
+      html.indexOf('<section id="overview"'),
+      html.indexOf('<section id="trends"'),
+    );
+    expect(overview).toContain('class="hero-band"');
+    expect(overview).toContain('id="data-timeline"');
     const usage = html.slice(
       html.indexOf('<section id="usage"'),
       html.indexOf('<section id="viewer"'),

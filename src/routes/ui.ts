@@ -110,14 +110,18 @@ const PARTNERS: ChromeLink[] = [
   { label: "HED", href: "https://www.hedtags.org", external: true },
 ];
 
-/** Anchor targets for the top bar, in page order. */
+/**
+ * The page's tabs, in order. Each is a link to its section; the client script
+ * shows one tab at a time and keeps it in the address (#reach). Without the
+ * script every section shows, one after another. The trends section belongs to
+ * the Overview tab.
+ */
 export const DASHBOARD_SECTIONS = [
   { id: "overview", label: "Overview" },
-  { id: "trends", label: "Trends" },
-  { id: "usage", label: "Totals" },
+  { id: "usage", label: "Usage" },
   { id: "viewer", label: "Signal viewer" },
   { id: "reach", label: "Reach" },
-  { id: "datasets", label: "Datasets" },
+  { id: "datasets", label: "Catalog" },
   { id: "pipelines", label: "Pipelines" },
 ] as const;
 
@@ -248,14 +252,19 @@ export function renderDashboardPage(): string {
     </div>
   </header>
   <main id="main">
-    <section id="overview" class="hero" aria-labelledby="overview-title">
-      <h1 id="overview-title" class="hero-title">NEMAR shares open neurophysiology data with researchers worldwide.</h1>
-      <p class="hero-lede">Open electroencephalography (EEG), magnetoencephalography (MEG), and related recordings in the Neuroelectromagnetic Data Archive and Tools Resource (NEMAR): what it holds, how it is used, and how its pipelines are doing.</p>
+    <section id="overview" class="hero" data-tab="overview" aria-labelledby="overview-title">
+      <div class="hero-band">
+        <div class="hero-copy">
+          <h1 id="overview-title" class="hero-title">NEMAR shares open neurophysiology data with researchers worldwide.</h1>
+          <p class="hero-lede">Open electroencephalography (EEG), magnetoencephalography (MEG), and related recordings in the Neuroelectromagnetic Data Archive and Tools Resource (NEMAR): what it holds, how it is used, and how its pipelines are doing.</p>
+        </div>
+        <div id="data-timeline" class="data-timeline" hidden></div>
+      </div>
       <p class="kpi-scope">${RANGE_CHIP}</p>
       <div id="kpis" class="kpi-grid" aria-busy="true">${KPI_SKELETONS}</div>
     </section>
 
-    <section id="trends" aria-labelledby="trends-title">
+    <section id="trends" data-tab="overview" aria-labelledby="trends-title">
       <div class="section-head">
         <div>
           <h2 id="trends-title">How is NEMAR being used over time?</h2>
@@ -267,12 +276,11 @@ export function renderDashboardPage(): string {
           ${info("How to read these charts", "Counts and bytes can be grouped by calendar week or month; the first and last groups may be partial and are drawn dashed. Days without data are shaded and left as gaps, because unknown is not zero. A chart starts on its source's first day, not before.")}
         </div>
       </div>
-      <div id="data-timeline" class="data-timeline" hidden></div>
       <p id="range-note" class="range-note">All dates are UTC, with complete days through yesterday.</p>
       <div id="series" class="series-grid">${CHART_SKELETON}</div>
     </section>
 
-    <section id="usage" aria-labelledby="usage-title">
+    <section id="usage" data-tab="usage" aria-labelledby="usage-title">
       <div class="section-head">
         <div>
           <h2 id="usage-title">How is NEMAR being used?</h2>
@@ -296,7 +304,7 @@ export function renderDashboardPage(): string {
       <div id="usage-snapshot" class="stack">${GRID_SKELETON}</div>
     </section>
 
-    <section id="viewer" aria-labelledby="viewer-title">
+    <section id="viewer" data-tab="viewer" aria-labelledby="viewer-title">
       <div class="section-head">
         <div>
           <h2 id="viewer-title">How is the signal viewer used?</h2>
@@ -314,7 +322,7 @@ export function renderDashboardPage(): string {
       <div id="viewer-body" aria-busy="true">${GRID_SKELETON}</div>
     </section>
 
-    <section id="reach" aria-labelledby="reach-title">
+    <section id="reach" data-tab="reach" aria-labelledby="reach-title">
       <div class="section-head">
         <div>
           <h2 id="reach-title">Where are requests coming from?</h2>
@@ -328,7 +336,7 @@ export function renderDashboardPage(): string {
       <div id="geography">${MAP_SKELETON}</div>
     </section>
 
-    <section id="datasets" aria-labelledby="datasets-title">
+    <section id="datasets" data-tab="datasets" aria-labelledby="datasets-title">
       <div class="section-head">
         <div>
           <h2 id="datasets-title">What does NEMAR hold?</h2>
@@ -347,7 +355,7 @@ export function renderDashboardPage(): string {
       <div id="catalog-size" class="catalog-size" aria-busy="true">${CHART_SKELETON}</div>
     </section>
 
-    <section id="pipelines" aria-labelledby="pipelines-title">
+    <section id="pipelines" data-tab="pipelines" aria-labelledby="pipelines-title">
       <div class="section-head">
         <div>
           <h2 id="pipelines-title">What is the latest state of datasets and pipelines?</h2>

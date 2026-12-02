@@ -275,19 +275,44 @@ document.querySelectorAll(".nav-menu a").forEach(function (link) {
     if (menu) menu.open = false;
   });
 });
-if ("IntersectionObserver" in window) {
-  const navObserver = new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (!entry.isIntersecting) return;
-      const id = entry.target.id;
-      document.querySelectorAll("[data-nav-link]").forEach(function (link) {
-        if (link.getAttribute("href") === "#" + id) link.setAttribute("aria-current", "true");
-        else link.removeAttribute("aria-current");
-      });
-    });
-  }, { rootMargin: "-35% 0px -60% 0px" });
-  document.querySelectorAll("main > section[id]").forEach(function (section) { navObserver.observe(section); });
+// ---------- tabs ----------
+// One tab shows at a time, and the address names it (#reach), so a link, the
+// back button, and a reload land on the same tab. A hash that names something
+// inside a tab (#recorded-hours, or the hours explorer's #hours= view) opens
+// the tab that holds it. Without this script every section shows.
+function tabForHash(hash) {
+  const text = String(hash || "");
+  if (text.indexOf("#hours=") === 0) return "datasets";
+  let target = null;
+  try { target = text.length > 1 ? document.getElementById(decodeURIComponent(text.slice(1))) : null; } catch (err) { target = null; }
+  const holder = target && target.closest ? target.closest("[data-tab]") : null;
+  return holder ? holder.dataset.tab : "overview";
 }
+function showTab(tab) {
+  document.body.classList.add("tabbed");
+  document.body.dataset.tab = tab;
+  document.querySelectorAll("main > section[data-tab]").forEach(function (section) {
+    section.classList.toggle("is-active-tab", section.dataset.tab === tab);
+  });
+  document.querySelectorAll("[data-nav-link]").forEach(function (link) {
+    if (link.getAttribute("href") === "#" + tab) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+}
+document.querySelectorAll("[data-nav-link]").forEach(function (link) {
+  link.addEventListener("click", function (event) {
+    const tab = tabForHash(link.getAttribute("href"));
+    event.preventDefault();
+    if (location.hash !== "#" + tab) {
+      try { history.pushState(null, "", "#" + tab); } catch (err) { console.error("[ui] could not put the tab in the address:", err); }
+    }
+    showTab(tab);
+    window.scrollTo(0, 0);
+  });
+});
+window.addEventListener("popstate", function () { showTab(tabForHash(location.hash)); });
+window.addEventListener("hashchange", function () { showTab(tabForHash(location.hash)); });
+showTab(tabForHash(location.hash));
 
 // ---------- range controls ----------
 // The dates a preset button stands for: a number of days, or day0, which waits
