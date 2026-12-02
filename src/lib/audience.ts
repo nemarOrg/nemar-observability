@@ -60,6 +60,8 @@ export interface AudienceResponse {
     coverage: AudienceCoverage | null;
     country_coverage: AudienceCoverage | null;
     visitors: number | null;
+    /** Unique sessions over country_coverage: the map's total. */
+    country_visitors: number | null;
     visits: number | null;
     pageviews: number | null;
     event_metrics: UmamiEventReport;

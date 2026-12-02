@@ -33,7 +33,7 @@ function countryName(label) {
 function geographySources(payload) {
   return [
     { key: "cloudflare", label: "Requests", unit: "requests", totalLabel: "Requests to NEMAR", total: payload.cloudflare.country_requests, source: payload.cloudflare },
-    { key: "umami", label: "Website sessions", unit: "anonymous sessions", totalLabel: "Anonymous unique sessions", total: payload.umami.visitors, source: payload.umami }
+    { key: "umami", label: "Website sessions", unit: "anonymous sessions", totalLabel: "Anonymous unique sessions", total: payload.umami.country_visitors, source: payload.umami }
   ];
 }
 // What a source says about itself on its switch: the days its map covers.

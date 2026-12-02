@@ -15,6 +15,8 @@ export interface UmamiAudience {
   coverage: AudienceCoverage | null;
   country_coverage: AudienceCoverage | null;
   visitors: number | null;
+  /** Unique sessions over country_coverage, the map's total (null without countries). */
+  country_visitors: number | null;
   visits: number | null;
   pageviews: number | null;
   event_metrics: UmamiEventReport;
@@ -43,6 +45,7 @@ function emptyAudience(
     coverage,
     country_coverage: null,
     visitors: null,
+    country_visitors: null,
     visits: null,
     pageviews: null,
     event_metrics: emptyUmamiEventReport(
@@ -324,7 +327,10 @@ export async function fetchUmamiAudience(
     : null;
   const params = { startAt: String(startAt), endAt: String(endAt) };
   const countryParams = { startAt: String(countryStartAt), endAt: String(countryEndAt) };
-  const [[statsResult, countryResult], eventMetrics] = await Promise.all([
+  // The map's total must cover the same days as its rows: when the range runs
+  // into today, the country window stops at yesterday and has its own count.
+  const countryWindowDiffers = canQueryCountryBreakdown && countryEndAt !== endAt;
+  const [[statsResult, countryResult, countryStatsResult], eventMetrics] = await Promise.all([
     Promise.allSettled([
       fetchJson(endpoint(base, `${websitePath}/stats`, params), apiKey),
       canQueryCountryBreakdown
@@ -332,6 +338,9 @@ export async function fetchUmamiAudience(
             endpoint(base, `${websitePath}/metrics`, { ...countryParams, type: "country" }),
             apiKey,
           )
+        : Promise.resolve(null),
+      countryWindowDiffers
+        ? fetchJson(endpoint(base, `${websitePath}/stats`, countryParams), apiKey)
         : Promise.resolve(null),
     ]),
     eventMetricsPromise,
@@ -343,6 +352,11 @@ export async function fetchUmamiAudience(
       ? parseCountryRows(countryResult.value)
       : null;
   const statsAvailable = stats !== null;
+  const countryStats = countryWindowDiffers
+    ? countryStatsResult.status === "fulfilled"
+      ? parseStats(countryStatsResult.value)
+      : null
+    : stats;
   const countriesAvailable =
     !includeCountryBreakdown || (canQueryCountryBreakdown && countries !== null);
   if (!statsAvailable) console.error("[audience] Umami summary request failed or was invalid");
@@ -380,6 +394,8 @@ export async function fetchUmamiAudience(
     coverage,
     country_coverage: countriesAvailable ? countryCoverage : null,
     visitors: stats?.visitors ?? null,
+    country_visitors:
+      countriesAvailable && countryCoverage ? (countryStats?.visitors ?? null) : null,
     visits: stats?.visits ?? null,
     pageviews: stats?.pageviews ?? null,
     event_metrics: eventMetrics,

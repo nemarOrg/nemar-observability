@@ -281,6 +281,7 @@ apiRoutes.get("/audience", async (c) => {
       coverage: null,
       country_coverage: null,
       visitors: null,
+      country_visitors: null,
       visits: null,
       pageviews: null,
       event_metrics: emptyUmamiEventReport(
@@ -318,6 +319,7 @@ apiRoutes.get("/audience", async (c) => {
       coverage: umami.coverage,
       country_coverage: umami.country_coverage,
       visitors: umami.visitors,
+      country_visitors: umami.country_visitors,
       visits: umami.visits,
       pageviews: umami.pageviews,
       event_metrics: umami.event_metrics,

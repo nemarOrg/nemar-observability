@@ -19,6 +19,7 @@ const day = (offset: number) =>
 let server: ReturnType<typeof Bun.serve>;
 let countryQueries: { startAt: string; endAt: string }[] = [];
 let statsQueries = 0;
+let statsWindows: { startAt: string; endAt: string }[] = [];
 let umamiFirstAt = Date.parse("2026-01-01T00:00:00Z");
 
 beforeAll(() => {
@@ -32,6 +33,10 @@ beforeAll(() => {
       }
       if (url.pathname.endsWith("/stats")) {
         statsQueries++;
+        statsWindows.push({
+          startAt: url.searchParams.get("startAt") ?? "",
+          endAt: url.searchParams.get("endAt") ?? "",
+        });
         return Response.json({ visitors: 40, visits: 44, pageviews: 90 });
       }
       if (url.pathname.endsWith("/metrics") && url.searchParams.get("type") === "country") {
@@ -53,6 +58,7 @@ afterAll(() => server.stop(true));
 beforeEach(() => {
   countryQueries = [];
   statsQueries = 0;
+  statsWindows = [];
   umamiFirstAt = Date.parse("2026-01-01T00:00:00Z");
   resetUmamiLivenessCache();
 });
@@ -73,6 +79,7 @@ async function audience(start: string, end: string) {
     country_breakdown_scope: string;
     umami: {
       visitors: number | null;
+      country_visitors: number | null;
       country_coverage: { start: string; end: string } | null;
       countries: { label: string; value: number }[];
     };
@@ -101,6 +108,8 @@ describe("website country data covers the range's completed UTC days", () => {
     expect(iso(countryQueries[0].endAt)).toBe(`${day(-1)}T23:59:59.999Z`);
     expect(body.umami.country_coverage).toEqual({ start: day(-7), end: day(-1) });
     expect(body.umami.visitors).toBe(40);
+    // Same window for the total and the countries: one summary query serves both.
+    expect(body.umami.country_visitors).toBe(40);
   });
 
   test("a week that ends today: countries stop at yesterday, the open day is left out", async () => {
@@ -109,6 +118,11 @@ describe("website country data covers the range's completed UTC days", () => {
     expect(countryQueries).toHaveLength(1);
     expect(iso(countryQueries[0].endAt)).toBe(`${day(-1)}T23:59:59.999Z`);
     expect(body.umami.country_coverage).toEqual({ start: day(-6), end: day(-1) });
+    // The map's total is counted over the same days as its rows: a second
+    // summary query for the country window, ending yesterday.
+    expect(statsQueries).toBe(2);
+    expect(statsWindows.map((w) => iso(w.endAt))).toContain(`${day(-1)}T23:59:59.999Z`);
+    expect(body.umami.country_visitors).toBe(40);
   });
 
   test("a range from before website analytics began starts at its first record", async () => {
@@ -135,6 +149,7 @@ describe("website country data covers the range's completed UTC days", () => {
     expect(countryQueries).toEqual([]);
     expect(body.umami.countries).toEqual([]);
     expect(body.umami.country_coverage).toBeNull();
+    expect(body.umami.country_visitors).toBeNull();
   });
 
   test("a future day: no country query", async () => {
