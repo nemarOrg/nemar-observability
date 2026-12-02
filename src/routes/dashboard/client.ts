@@ -29,18 +29,24 @@ import { VIEWER_JS } from "./viewer";
 const BOOT_JS = String.raw`
 load();
 loadHistory();
-const initialRange = rangeFor(30);
-document.getElementById("range-start").value = initialRange.start;
-document.getElementById("range-end").value = initialRange.end;
 // No dates after today (UTC): nothing has been counted there yet.
 document.getElementById("range-start").max = todayUtc();
 document.getElementById("range-end").max = todayUtc();
-document.querySelectorAll("[data-range]").forEach(function (button) { button.addEventListener("click", function () { const r = rangeFor(Number(button.dataset.range)); document.getElementById("range-start").value = r.start; document.getElementById("range-end").value = r.end; const custom = document.getElementById("range-custom"); if (custom) custom.open = false; loadSelectedRange(); }); });
+document.querySelectorAll("[data-range]").forEach(function (button) { button.addEventListener("click", function () { const r = presetRange(button.dataset.range); if (!r) return; document.getElementById("range-start").value = r.start; document.getElementById("range-end").value = r.end; const custom = document.getElementById("range-custom"); if (custom) custom.open = false; loadSelectedRange(); }); });
 document.getElementById("range-start").addEventListener("change", loadSelectedRange);
 document.getElementById("range-end").addEventListener("change", loadSelectedRange);
 // Regrouping re-renders the loaded series; it only requests if nothing covers the range.
 document.getElementById("grouping").addEventListener("change", loadSeries);
-loadSelectedRange();
+// The page opens on everything stored: from day 0, which the archive window
+// tells, through yesterday. Without it (no series yet, or the request failed)
+// it opens on the last 30 days.
+fetchSeriesWindow(seriesArchiveWindow(todayUtc()));
+whenArchiveSettled(function () {
+  const initialRange = dayZeroRange(state.dayZero) || rangeFor(30);
+  document.getElementById("range-start").value = initialRange.start;
+  document.getElementById("range-end").value = initialRange.end;
+  loadSelectedRange();
+});
 `;
 
 export const CLIENT_JS = [

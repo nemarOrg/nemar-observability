@@ -27,50 +27,27 @@ function countryName(label) {
   if (!code) return label;
   return (WORLD_COUNTRY_NAMES[code] && WORLD_COUNTRY_NAMES[code][0]) || label;
 }
-// Requests use the selected range. Website sessions map one completed day: the
-// selected day itself, or for a longer range the newest closed day inside it
-// (state.geoDay), which is loaded on its own. The source says which day it shows
-// and, while that day is loading or has failed, says that instead.
+// Both maps follow the selected range over its completed UTC days. The edge
+// keeps 30 days of requests, so a longer range shows its last 30 there; website
+// sessions reach back to when website analytics began.
 function geographySources(payload) {
-  const geo = state.geoDay;
-  const dayLoaded = geo && geo.payload ? geo : null;
-  const umami = dayLoaded ? dayLoaded.payload.umami : payload.umami;
   return [
     { key: "cloudflare", label: "Requests", unit: "requests", totalLabel: "Requests to NEMAR", total: payload.cloudflare.country_requests, source: payload.cloudflare },
-    { key: "umami", label: "Website sessions", unit: "anonymous sessions", totalLabel: "Anonymous unique sessions", total: umami.visitors, source: umami, day: dayLoaded ? dayLoaded.day : null, dayState: geo ? geo.status : null, dayFor: geo ? geo.day : null }
+    { key: "umami", label: "Website sessions", unit: "anonymous sessions", totalLabel: "Anonymous unique sessions", total: payload.umami.visitors, source: payload.umami }
   ];
 }
-// What the website source says about itself. Country data first, then why not.
-function geographyStatusText(item, start, end, hasValues, available) {
-  if (item.key !== "umami") return audienceStatus(item.source.status);
-  if (item.dayState === "loading") return "Loading newest day";
-  if (item.dayState === "failed") return "Could not load " + shortDay(item.dayFor);
-  if (item.day) return hasValues ? "Newest closed day" : audienceStatus(item.source.status);
-  if (available && start !== end) return "Single day only";
-  if (available && end >= isoDay(new Date())) return "Completed day only";
+// What a source says about itself on its switch: the days its map covers.
+function geographyStatusText(item) {
+  const covered = item.source.country_coverage;
+  if (covered && covered.start && covered.end) return plural(rangeDays(covered.start, covered.end), "day", "days");
   return audienceStatus(item.source.status);
 }
-// The plain sentence beside the source switch, when the website map is not the
-// selected range itself.
-function geographyScopeChip(website) {
-  const chip = el("span", "scope-chip scope-note");
-  chip.setAttribute("role", "status");
-  if (website.dayState === "loading") {
-    chip.textContent = "Loading the website map for " + longDay(website.dayFor) + ", the newest completed UTC day in these dates";
-  } else if (website.dayState === "failed") {
-    chip.textContent = "Could not load the website map for " + longDay(website.dayFor) + ". ";
-    const retry = el("button", "button", "Try again");
-    retry.type = "button";
-    retry.addEventListener("click", function () { if (state.geoDay && state.geoDay.retry) state.geoDay.retry(); });
-    chip.appendChild(retry);
-  } else if (website.day && hasCountryData(website)) {
-    chip.textContent = "Website sessions map " + longDay(website.day) + " only, the newest completed UTC day in these dates";
-  } else if (website.day) {
-    chip.textContent = "The website map has no country data for " + longDay(website.day) + ", the newest completed UTC day in these dates";
-  } else {
-    chip.textContent = "Website sessions map one completed UTC day only";
-  }
-  return chip;
+// Until a source is picked, the map opens on the one whose countries cover
+// more days of the range.
+let geographySourcePicked = false;
+function coveredDays(item) {
+  const covered = item.source.country_coverage;
+  return covered && covered.start && covered.end ? rangeDays(covered.start, covered.end) : 0;
 }
 function hasCountryData(item) {
   return Boolean(item.source.country_coverage);
@@ -80,6 +57,10 @@ function renderGeography(payload, start, end) {
   const root = document.getElementById("geography");
   settle(root);
   const sources = geographySources(payload);
+  if (!geographySourcePicked) {
+    const widest = sources.filter(hasCountryData).sort(function (a, b) { return coveredDays(b) - coveredDays(a); })[0];
+    if (widest) geographySourceKey = widest.key;
+  }
   const requested = sources.find(function (item) { return item.key === geographySourceKey; });
   const active = (requested && hasCountryData(requested) ? requested : null)
     || sources.find(hasCountryData)
@@ -107,20 +88,16 @@ function renderGeography(payload, start, end) {
     button.type = "button";
     button.disabled = !available || !hasValues;
     button.setAttribute("aria-pressed", String(item.key === active.key));
-    const sourceStatus = geographyStatusText(item, start, end, hasValues, available);
+    const sourceStatus = geographyStatusText(item);
     button.appendChild(el("span", "geography-source-status", sourceStatus));
     button.addEventListener("click", function () {
       geographySourceKey = item.key;
+      geographySourcePicked = true;
       renderGeography(payload, start, end);
     });
     sourceTabs.appendChild(button);
   });
   toolbar.appendChild(sourceTabs);
-  // Website analytics report countries for one completed UTC day at a time; say so once,
-  // plainly, whenever the chosen dates are anything else.
-  if (payload.country_breakdown_scope && payload.country_breakdown_scope !== "single_completed_day") {
-    toolbar.appendChild(geographyScopeChip(sources.find(function (item) { return item.key === "umami"; })));
-  }
   root.appendChild(toolbar);
 
   const countries = Array.isArray(active.source.countries) ? active.source.countries : [];
@@ -347,8 +324,8 @@ function renderGeography(payload, start, end) {
     : "Unavailable";
   sourceDetails.appendChild(el("p", "fine", "Source " + active.label + ", country coverage " + coverage + ", status " + audienceStatus(active.source.status).toLowerCase() + "."));
   sourceDetails.appendChild(el("p", "fine", active.key === "cloudflare"
-    ? "Request totals follow the selected date range, use completed UTC days for the map, and suppress small country values per day before adding reportable daily totals. Requests can include bots and repeat clients. Data served from storage has no country attribution."
-    : "Website sessions by country are anonymous unique-session estimates for one completed UTC day. They are not added across days or described as identified people."));
+    ? "Request totals by country cover the range's completed UTC days within the edge's 30 days of analytics, and suppress small country values per day before adding reportable daily totals. Requests can include bots and repeat clients. Data served from storage has no country attribution."
+    : "Website sessions by country are anonymous unique-session estimates over the range's completed UTC days, counted once across the whole period, never added up day by day. Countries with fewer than 10 sessions are withheld. A session is not an identified person."));
   sourceDetails.appendChild(el("p", "fine", "How the shading works: color is continuous, and each shade blends a country's rank among reporting countries with the square root of its share of the largest value. A country with four times another's value is clearly stronger, and small values still differ from no data, but shade is not proportional to the count. Legend ticks sit where the same scale puts them. The list beside the map ranks the top countries to scale."));
   if (active.source.note) sourceDetails.appendChild(el("p", "fine", active.source.note));
   disclosures.appendChild(sourceDetails);

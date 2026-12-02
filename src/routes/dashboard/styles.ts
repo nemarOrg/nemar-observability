@@ -226,8 +226,24 @@ button, input, select { font: inherit; color: inherit; }
 .field { display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
 .field input, .field select, .select-field select { height: 32px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); padding: 0 10px; font-size: var(--fs-sm); }
 .range-summary { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.filterbar-note { margin-left: auto; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1179px) { .filterbar-note { display: none; } }
+.filterbar > .popover.info { margin-left: auto; }
+/* The widest preset names day 0 under its label. */
+.segmented button.day0-preset { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding-inline: 12px; }
+.day0-date { font-size: 10px; font-weight: 500; color: var(--text-3); letter-spacing: 0.02em; }
+.day0-date:empty { display: none; }
+.segmented button.day0-preset[aria-pressed="true"] .day0-date { color: var(--accent-text); }
+.day0-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 500; color: var(--accent-text); background: var(--accent-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Day 0 to today, with a mark where each daily source began. */
+.data-timeline { margin: 0 0 var(--space-4); padding: 12px 20px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); }
+.timeline-title { color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.timeline-track { position: relative; list-style: none; margin: 12px 56px 4px 0; padding: 0; height: 44px; border-top: 2px solid var(--accent-track); top: 6px; }
+.timeline-mark { position: absolute; top: -7px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; }
+.timeline-mark.is-first { transform: none; align-items: flex-start; }
+.timeline-mark.is-today { align-items: center; }
+.timeline-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface-2); }
+.timeline-mark.is-today .timeline-dot { background: var(--surface-2); border: 2px solid var(--accent); }
+.timeline-label { font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.timeline-date { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
 /* ---------- popovers ---------- */
 .popover { position: relative; display: inline-flex; flex: none; }
@@ -685,7 +701,9 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 @media (min-width: 1180px) {
   .catalog-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .catalog-grid .card-ranked { grid-column: auto; }
-  .series-grid { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+  /* Trends lead: the first chart spans the row, the others sit two across. */
+  .series-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .series-grid > .series-card:first-child:not(:only-child) { grid-column: 1 / -1; }
 }
 @media (max-width: 1099px) {
   .section-nav { display: none; }
@@ -701,7 +719,6 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
   .site-brand__product { font-size: 1rem; padding-left: 10px; }
   .portal-link { display: none; }
   .filterbar { gap: var(--space-2); }
-  .filterbar-note { display: none; }
   .segmented button { padding: 4px 9px; }
   .range-custom > summary .custom-label { display: none; }
   main > section { padding-top: var(--space-6); }

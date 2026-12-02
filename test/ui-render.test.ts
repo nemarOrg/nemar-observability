@@ -17,7 +17,8 @@ describe("public dashboard page", () => {
     expect(html).toContain('data-range="7"');
     expect(html).toContain('data-range="30"');
     expect(html).toContain('data-range="90"');
-    expect(html).toContain('data-range="365"');
+    expect(html).toContain('data-range="day0"');
+    expect(html).not.toContain('data-range="365"');
     expect(html).toContain('id="range-start"');
     expect(html).toContain('id="range-end"');
     expect(html).toContain('id="grouping"');
@@ -35,6 +36,7 @@ describe("dashboard shell", () => {
   test("the top bar links every section and every anchor has a target", () => {
     expect(DASHBOARD_SECTIONS.map((s) => s.id)).toEqual([
       "overview",
+      "trends",
       "usage",
       "viewer",
       "reach",
@@ -51,16 +53,23 @@ describe("dashboard shell", () => {
     expect(html).toContain('<h1 id="overview-title"');
     expect(html).toContain('id="kpis" class="kpi-grid" aria-busy="true"');
     // Four placeholder cards hold the layout until the range data arrives.
-    const kpiBlock = html.slice(html.indexOf('id="kpis"'), html.indexOf('class="alltime"'));
+    const kpiBlock = html.slice(html.indexOf('id="kpis"'), html.indexOf('<section id="trends"'));
     expect(kpiBlock.match(/class="card kpi"/g)?.length).toBe(4);
-    // The all-time strip sits after the range cards, inside the overview.
-    const overview = html.slice(
-      html.indexOf('<section id="overview"'),
+    // Trends lead: the daily charts come straight after the overview cards, and
+    // the all-time strip sits with the other totals in the usage section.
+    expect(html.indexOf('<section id="trends"')).toBeLessThan(html.indexOf('<section id="usage"'));
+    const trends = html.slice(
+      html.indexOf('<section id="trends"'),
       html.indexOf('<section id="usage"'),
     );
-    expect(overview.indexOf('id="kpis"')).toBeLessThan(overview.indexOf('id="all-time"'));
-    expect(overview).toContain('<dl id="all-time" class="alltime-grid" aria-busy="true">');
-    expect(overview).toContain(">All time</h2>");
+    expect(trends).toContain('id="series"');
+    expect(trends).toContain('id="data-timeline"');
+    const usage = html.slice(
+      html.indexOf('<section id="usage"'),
+      html.indexOf('<section id="viewer"'),
+    );
+    expect(usage).toContain('<dl id="all-time" class="alltime-grid" aria-busy="true">');
+    expect(usage).toContain(">All time</h2>");
   });
 
   test("range-driven blocks name their dates, and snapshot blocks say Current state", () => {
@@ -69,8 +78,9 @@ describe("dashboard shell", () => {
         html.indexOf(`<section id="${id}"`),
         html.indexOf("</section>", html.indexOf(`<section id="${id}"`)),
       );
-    // The overview cards and the usage section follow the range control.
+    // The overview cards, the trends, and the usage section follow the range control.
     expect(section("overview")).toContain("data-range-chip");
+    expect(section("trends")).toContain("data-range-chip");
     expect(section("usage").slice(0, section("usage").indexOf("Rolling 30 days"))).toContain(
       "data-range-chip",
     );
@@ -140,7 +150,7 @@ describe("dashboard shell", () => {
       html,
     )?.[1];
     expect(lede).toBe(
-      "The public catalog by recording type, license, and size is from the latest hourly snapshot. The hours of recorded data by channel count are from the latest count, which runs a few times a day.",
+      "The public catalog by recording type, license, and size is from the hourly snapshot. Hours recorded by channel count are from a count run a few times a day.",
     );
     expect(lede).not.toMatch(JARGON);
     // The hours are not called hourly.
@@ -259,8 +269,8 @@ describe("dashboard shell", () => {
   test("accessibility: names, live regions, focus, and forced colors", () => {
     // Preset buttons say what they do, with no accessible name that differs
     // from the visible one (WCAG 2.5.3).
-    const presets = [...html.matchAll(/<button type="button" data-range="(\d+)"([^>]*)>([^<]+)</g)];
-    expect(presets.map((m) => m[3])).toEqual(["7 days", "30 days", "90 days", "1 year"]);
+    const presets = [...html.matchAll(/<button type="button" data-range="(\w+)"([^>]*)>([^<]+)</g)];
+    expect(presets.map((m) => m[3])).toEqual(["Since day 0", "90 days", "30 days", "7 days"]);
     for (const m of presets) expect(m[2]).not.toContain("aria-label");
     // Only the range summary and one announcer are live;
     // the headline and the big containers are not.

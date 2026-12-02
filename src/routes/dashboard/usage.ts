@@ -24,7 +24,7 @@ function audienceMeasure(parent, label, value) {
   card.appendChild(el("strong", "measure-value" + (typeof value === "number" ? "" : " is-muted"), audienceNumber(value)));
   parent.appendChild(card);
 }
-function audienceSourceCard(title, source, definitions, metrics, quiet) {
+function audienceSourceCard(title, source, definitions, metrics, period) {
   const card = el("article", "card audience-source");
   const heading = el("div", "card-head");
   const titles = el("div", "card-titles");
@@ -33,7 +33,11 @@ function audienceSourceCard(title, source, definitions, metrics, quiet) {
   titleRow.appendChild(infoDisclosure("About " + title, definitions));
   titles.appendChild(titleRow);
   heading.appendChild(titles);
-  if (!quiet || source.status !== "partial") heading.appendChild(audienceBadge(source.status));
+  // A source that began after the range starts and covers it to the end missed
+  // nothing: it is labeled by its first day, not as partial.
+  const covered = source.coverage;
+  const sinceStart = period && source.status === "partial" && covered && covered.start > period.start && covered.end >= period.end;
+  heading.appendChild(sinceStart ? badge("neutral", "Since " + shortDay(covered.start), "neutral") : audienceBadge(source.status));
   card.appendChild(heading);
   const measures = el("div", "measures");
   metrics.forEach(function (metric) { audienceMeasure(measures, metric.label, source[metric.key]); });
@@ -100,20 +104,14 @@ function renderAudience(payload) {
       { key: "visitors", label: "Unique browsers (anonymous)" },
       { key: "visits", label: "Visits (browsing sessions)" },
       { key: "pageviews", label: "Page views" }
-    ]
+    ],
+    { start: payload.start, end: payload.end }
   );
   audienceEvents(umamiCard, payload.umami.event_metrics);
   grid.appendChild(umamiCard);
-  grid.appendChild(audienceSourceCard(
-    "Requests to NEMAR",
-    payload.cloudflare,
-    "The network edge counts one request for each page, file, image, or API call. One page view can create many requests, and bots or repeat clients also count. This is not a count of people, sessions, page views, or completed downloads. Some requests have no reported country.",
-    [{ key: "requests", label: "Requests" }],
-    true
-  ));
   root.appendChild(grid);
   const details = disclosure("How these totals work", "howto-inline");
-  details.appendChild(el("p", "fine", "Selected-range totals are queried from each source; sessions are not added across days. Website sessions by country cover one completed UTC day. Request locations cover completed days in the selected range, with small daily values withheld before totals are combined."));
+  details.appendChild(el("p", "fine", "Website totals are queried for the whole selected range, so sessions are counted once, not added across days. Requests are in the overview and the charts above, from the stored daily totals."));
   details.appendChild(el("p", "fine", "Sources last checked " + observationLabel + "."));
   root.appendChild(details);
 }
@@ -149,7 +147,6 @@ function loadAudience() {
   const geography = document.getElementById("geography");
   const token = audienceGuard.begin();
   state.audiencePrior = null;
-  state.geoDay = null;
   if (!validRange(start, end)) {
     state.audience = null; state.audienceLoading = false; state.audienceFailed = false; state.audienceInvalid = true;
     renderKpis();
@@ -182,11 +179,6 @@ function loadAudience() {
       );
       return;
     }
-    try {
-      loadGeographyDay(start, end, payload, token);
-    } catch (err) {
-      console.error("[ui] website map day could not start:", err);
-    }
     loadPriorAudience(start, end, payload, token);
     renderKpis();
     renderHeadline();
@@ -199,45 +191,6 @@ function loadAudience() {
       "Could not load audience metrics", failureDetail(err, "Website and request totals for these dates are unknown right now, which is not the same as zero."),
       "Could not load country activity", failureDetail(err, "Locations for these dates are unknown right now.")
     );
-  });
-}
-// The website map covers one completed UTC day. When the selected dates are
-// anything else, load the newest closed day inside them so the website map still
-// works, labeled with that day; the request map keeps the whole range. A load
-// that is pending or has failed is said so on the map, with a retry.
-function loadGeographyDay(start, end, payload, token) {
-  if (payload.country_breakdown_scope === "single_completed_day") return;
-  // Nothing to ask when website analytics are not set up. An "unavailable" range
-  // is still worth one cheap single-day try: the range summary can fail on its own
-  // (a long range timing out) while the day's map would load.
-  if (payload.umami.status === "unconfigured") return;
-  const day = geographyDayFor(start, end);
-  if (!day) return;
-  const entry = { start: start, end: end, day: day, payload: null, status: "loading", retry: null };
-  entry.retry = function () {
-    if (!audienceGuard.isCurrent(token) || !isSelected(start, end)) return;
-    loadGeographyDay(start, end, payload, token);
-    renderGeography(payload, start, end);
-  };
-  state.geoDay = entry;
-  fetchAudience(day, day).then(function (dayPayload) {
-    if (!audienceGuard.isCurrent(token) || !isSelected(start, end)) return;
-    entry.payload = dayPayload;
-    entry.status = "loaded";
-    try {
-      renderGeography(payload, start, end);
-    } catch (err) {
-      console.error("[ui] website map display failed:", err);
-    }
-  }, function (err) {
-    if (!audienceGuard.isCurrent(token) || !isSelected(start, end)) return;
-    console.error("[ui] website map day load failed:", err);
-    entry.status = "failed";
-    try {
-      renderGeography(payload, start, end);
-    } catch (renderErr) {
-      console.error("[ui] website map display failed:", renderErr);
-    }
   });
 }
 function loadPriorAudience(start, end, payload, token) {
@@ -271,6 +224,17 @@ function loadPriorAudience(start, end, payload, token) {
 // window covers it.
 const seriesWindows = [];
 const seriesPending = [];
+// Run once the archive window has answered or failed: the boot waits for it to
+// learn day 0 before it chooses the first range.
+const archiveWaiters = [];
+function whenArchiveSettled(callback) {
+  if (state.archive || state.archiveFailed) callback(); else archiveWaiters.push(callback);
+}
+function archiveSettled() {
+  syncRangePresets();
+  renderDataTimeline();
+  archiveWaiters.splice(0).forEach(function (callback) { callback(); });
+}
 function forgetSeriesWindow(entry) {
   const index = seriesWindows.indexOf(entry);
   if (index >= 0) seriesWindows.splice(index, 1);
@@ -329,7 +293,9 @@ function fetchSeriesWindow(win) {
       const entry = { start: win.start, end: win.end, payload: payload, at: Date.now() };
       if (isArchive) {
         state.archive = payload; state.archiveWindow = { start: win.start, end: win.end }; state.archiveFailed = false;
+        state.dayZero = dayZeroOf(payload);
         renderAllTime();
+        archiveSettled();
       }
       // Draw whatever is selected now, if this window holds it; a window is
       // kept only once it has drawn, or when it was not needed yet.
@@ -343,7 +309,7 @@ function fetchSeriesWindow(win) {
     }, function (err) {
       done();
       console.error("[ui] daily series load failed:", err);
-      if (isArchive) { state.archiveFailed = true; renderAllTime(); }
+      if (isArchive) { state.archiveFailed = true; renderAllTime(); archiveSettled(); }
       // Speak only for the current selection, and only when no other answer
       // for it is loaded or still on its way.
       const range = selectedRange();
@@ -356,6 +322,53 @@ function fetchSeriesWindow(win) {
       renderKpis();
       announceFailure();
     });
+}
+
+// ---------- day 0 timeline ----------
+// One line from day 0 to today with a mark where each daily source began, so
+// the reader sees why the charts start on different days.
+function renderDataTimeline() {
+  const root = document.getElementById("data-timeline");
+  if (!root) return;
+  root.textContent = "";
+  const series = (state.archive && state.archive.series) || [];
+  const marks = [];
+  series.forEach(function (s) {
+    if (!isValidDay(s.coverage_start)) return;
+    const label = seriesTimelineLabel(s);
+    if (!marks.some(function (m) { return m.label === label; })) marks.push({ day: s.coverage_start, label: label });
+  });
+  if (!marks.length || !state.dayZero) { root.hidden = true; return; }
+  root.hidden = false;
+  marks.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; });
+  const today = todayUtc();
+  const span = Math.max(1, rangeDays(state.dayZero, today) - 1);
+  root.appendChild(el("p", "timeline-title", "Day 0 is " + longDay(state.dayZero) + ", " + plural(rangeDays(state.dayZero, today) - 1, "day", "days") + " ago"));
+  const track = el("ol", "timeline-track");
+  track.setAttribute("aria-label", "When each daily source began");
+  marks.forEach(function (mark, i) {
+    const item = el("li", "timeline-mark" + (i === 0 ? " is-first" : ""));
+    const at = (rangeDays(state.dayZero, mark.day) - 1) / span;
+    item.style.left = (Math.min(1, Math.max(0, at)) * 100).toFixed(2) + "%";
+    item.appendChild(el("span", "timeline-dot"));
+    item.appendChild(el("span", "timeline-label", mark.label));
+    item.appendChild(el("span", "timeline-date", shortDay(mark.day)));
+    track.appendChild(item);
+  });
+  const now = el("li", "timeline-mark is-today");
+  now.style.left = "100%";
+  now.appendChild(el("span", "timeline-dot"));
+  now.appendChild(el("span", "timeline-label", "Today"));
+  now.appendChild(el("span", "timeline-date", shortDay(today)));
+  track.appendChild(now);
+  root.appendChild(track);
+}
+function seriesTimelineLabel(series) {
+  const key = String(series.section || "").toLowerCase();
+  if (key === "egress") return "Data served";
+  if (key === "cf") return "Requests";
+  if (key === "website") return "Website";
+  return seriesDisplayLabel(series);
 }
 
 // ---------- series ----------
@@ -394,22 +407,24 @@ function renderSeries(payload, start, end) {
       const measure = el("article", "series-measure");
       const lastDay = series.latest_observation_date;
       const freshness = seriesFreshness(series);
-      const buckets = seriesBuckets(series, start, end, grouping);
+      const from = seriesStart(series, start, end);
+      const buckets = seriesBuckets(series, from, end, grouping);
       const gap = buckets.some(function (b) { return b.value === null; });
-      const observedPoints = series.points.filter(function (point) { return point.date >= start && point.date <= end; });
+      const observedPoints = series.points.filter(function (point) { return point.date >= from && point.date <= end; });
       const observedTotal = observedPoints.reduce(function (sum, point) { return sum + point.value; }, 0);
       const head = el("div", "measure-head");
       const label = el("div", "measure-titles");
       label.appendChild(el("h4", "measure-title", seriesDisplayLabel(series)));
-      label.appendChild(el("p", "measure-total-label", observedPoints.length === 0 ? "Range total" : gap ? "Observed total, some periods missing" : "Range total"));
+      label.appendChild(el("p", "measure-total-label", observedPoints.length === 0 ? "Range total" : gap ? "Observed total, some periods missing" : from > start ? "Total since " + shortDay(from) : "Range total"));
       label.appendChild(el("p", "measure-total", observedPoints.length === 0 ? "Unknown" : seriesValue(observedTotal, series.unit)));
       head.appendChild(label);
       // Said only when the series is behind the newest closed day; a series that
       // is up to date needs no flag, and a missing day is stated plainly, not as an alarm.
       const catchUp = seriesCatchUp(series);
       if (catchUp) head.appendChild(badge("neutral", catchUp, "neutral"));
+      else if (from > start) head.appendChild(el("span", "day0-chip", "Day 0: " + longDay(from)));
       measure.appendChild(head);
-      measure.appendChild(chart(series, buckets, grouping, start, end, group.plane.description));
+      measure.appendChild(chart(series, buckets, grouping, from, end, group.plane.description));
       const legend = el("div", "chart-legend");
       if (buckets.some(function (b) { return b.partial && b.value !== null; })) {
         const item = el("span", "legend-item");

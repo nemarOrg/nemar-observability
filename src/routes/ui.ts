@@ -113,7 +113,8 @@ const PARTNERS: ChromeLink[] = [
 /** Anchor targets for the top bar, in page order. */
 export const DASHBOARD_SECTIONS = [
   { id: "overview", label: "Overview" },
-  { id: "usage", label: "Usage" },
+  { id: "trends", label: "Trends" },
+  { id: "usage", label: "Totals" },
   { id: "viewer", label: "Signal viewer" },
   { id: "reach", label: "Reach" },
   { id: "datasets", label: "Datasets" },
@@ -180,7 +181,7 @@ const ALL_TIME_SKELETONS = Array.from(
 // Marks a block that shows the latest snapshot rather than the chosen dates.
 const CURRENT_STATE = '<span class="scope-chip scope-current">Current state</span>';
 // Marks a block that follows the range control; the client fills in the dates.
-const RANGE_CHIP = '<span class="scope-chip scope-range" data-range-chip>Last 30 days</span>';
+const RANGE_CHIP = '<span class="scope-chip scope-range" data-range-chip>Loading dates</span>';
 const GRID_SKELETON = `<div class="skeleton-grid">${skeletonCard()}${skeletonCard()}${skeletonCard()}</div>`;
 const CHART_SKELETON =
   '<div class="card skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-chart"></div></div>';
@@ -228,10 +229,10 @@ export function renderDashboardPage(): string {
     </div>
     <div class="container filterbar">
       <div class="segmented range-presets" role="group" aria-label="Date range presets">
-        <button type="button" data-range="7">7 days</button>
-        <button type="button" data-range="30">30 days</button>
+        <button type="button" data-range="day0" class="day0-preset" disabled>Since day 0<span class="day0-date" data-day0-date></span></button>
         <button type="button" data-range="90">90 days</button>
-        <button type="button" data-range="365">1 year</button>
+        <button type="button" data-range="30">30 days</button>
+        <button type="button" data-range="7">7 days</button>
       </div>
       <details class="popover range-custom" id="range-custom">
         <summary aria-label="Choose custom dates">${ICON_CALENDAR}<span class="custom-label">Custom</span></summary>
@@ -241,49 +242,56 @@ export function renderDashboardPage(): string {
           <p class="fine">Dates are whole UTC days. Ranges can span up to 3,660 days.</p>
         </div>
       </details>
-      <p id="range-summary" class="range-summary" aria-live="polite">Last 30 days</p>
+      <p id="range-summary" class="range-summary" aria-live="polite">Loading dates</p>
       <p id="range-announcer" class="sr-only" aria-live="polite"></p>
-      <p class="filterbar-note">The dates drive the overview cards, usage, and reach. Blocks marked Current state show the latest hourly snapshot.</p>
+      ${info("About the dates", "Day 0 is the first day any usage source reported; each chart starts on its own source's first day. Blocks marked Current state show the latest hourly snapshot and do not follow the dates.")}
     </div>
   </header>
   <main id="main">
     <section id="overview" class="hero" aria-labelledby="overview-title">
       <h1 id="overview-title" class="hero-title">NEMAR shares open neurophysiology data with researchers worldwide.</h1>
-      <p class="hero-lede">The Neuroelectromagnetic Data Archive and Tools Resource (NEMAR) hosts open electroencephalography (EEG), magnetoencephalography (MEG), and related recordings. This page shows what the archive holds, how it is used, and the current state of its data pipelines.</p>
-      <p class="kpi-scope">For the selected dates ${RANGE_CHIP}</p>
+      <p class="hero-lede">Open electroencephalography (EEG), magnetoencephalography (MEG), and related recordings in the Neuroelectromagnetic Data Archive and Tools Resource (NEMAR): what it holds, how it is used, and how its pipelines are doing.</p>
+      <p class="kpi-scope">${RANGE_CHIP}</p>
       <div id="kpis" class="kpi-grid" aria-busy="true">${KPI_SKELETONS}</div>
-      <section class="alltime" aria-labelledby="alltime-title">
-        <div class="alltime-head">
-          <h2 id="alltime-title">All time</h2>
-          <p>The catalog as it is now, and usage added up over every day a source has reported. These do not follow the date range.</p>
+    </section>
+
+    <section id="trends" aria-labelledby="trends-title">
+      <div class="section-head">
+        <div>
+          <h2 id="trends-title">How is NEMAR being used over time?</h2>
+          <p class="section-lede">One value per UTC day, from each source's first day.</p>
         </div>
-        <dl id="all-time" class="alltime-grid" aria-busy="true">${ALL_TIME_SKELETONS}</dl>
-      </section>
+        <div class="section-tools">
+          ${RANGE_CHIP}
+          <label class="select-field">View by<select id="grouping"><option value="day">Day</option><option value="week">Calendar week</option><option value="month">Calendar month</option></select></label>
+          ${info("How to read these charts", "Counts and bytes can be grouped by calendar week or month; the first and last groups may be partial and are drawn dashed. Days without data are shaded and left as gaps, because unknown is not zero. A chart starts on its source's first day, not before.")}
+        </div>
+      </div>
+      <div id="data-timeline" class="data-timeline" hidden></div>
+      <p id="range-note" class="range-note">All dates are UTC, with complete days through yesterday.</p>
+      <div id="series" class="series-grid">${CHART_SKELETON}</div>
     </section>
 
     <section id="usage" aria-labelledby="usage-title">
       <div class="section-head">
         <div>
           <h2 id="usage-title">How is NEMAR being used?</h2>
-          <p class="section-lede">Daily totals from each reporting source for the selected dates.</p>
+          <p class="section-lede">Totals for the selected dates, and since records began.</p>
         </div>
-        <div class="section-tools">
-          ${RANGE_CHIP}
-          <label class="select-field">View by<select id="grouping"><option value="day">Day</option><option value="week">Calendar week</option><option value="month">Calendar month</option></select></label>
-          ${info("How to read these charts", "Counts and bytes can be grouped by calendar week or month; the first and last groups may be partial and are drawn dashed. Days without data are shaded and left as gaps, because unknown is not zero. Visitor and session totals are queried for the selected range and are not added across days.")}
-        </div>
-      </div>
-      <p id="range-note" class="range-note">All dates are UTC, with complete days through yesterday.</p>
-      <div id="series" class="series-grid">${CHART_SKELETON}</div>
-      <div class="subsection-head">
-        <h3>Totals for the selected dates</h3>
-        <p>Website activity and requests, each from its own source.</p>
+        <div class="section-tools">${RANGE_CHIP}</div>
       </div>
       <div id="audience">${GRID_SKELETON}</div>
+      <div class="alltime" role="group" aria-labelledby="alltime-title">
+        <div class="alltime-head">
+          <h2 id="alltime-title">All time</h2>
+          <p>Not tied to the selected dates.</p>
+        </div>
+        <dl id="all-time" class="alltime-grid" aria-busy="true">${ALL_TIME_SKELETONS}</dl>
+      </div>
       <div class="subsection-head">
         <h3>Rolling 30 days</h3>
         ${CURRENT_STATE}
-        <p id="rolling-window">The 30 days up to the latest hourly snapshot. These do not follow the date range.</p>
+        <p id="rolling-window">The 30 days up to the latest hourly snapshot.</p>
       </div>
       <div id="usage-snapshot" class="stack">${GRID_SKELETON}</div>
     </section>
@@ -292,7 +300,7 @@ export function renderDashboardPage(): string {
       <div class="section-head">
         <div>
           <h2 id="viewer-title">How is the signal viewer used?</h2>
-          <p class="section-lede">The viewer opens on nemar.org, and other sites can embed it. The two filters count different things, viewer opens on our own pages and page loads of the embeddable viewer on partner pages, so they are shown separately and never added together.</p>
+          <p class="section-lede">Opens on nemar.org and loads embedded on other sites count different things, so they are never added together.</p>
         </div>
         <div class="section-tools">
           ${RANGE_CHIP}
@@ -310,11 +318,11 @@ export function renderDashboardPage(): string {
       <div class="section-head">
         <div>
           <h2 id="reach-title">Where are requests coming from?</h2>
-          <p class="section-lede">Request counts by country at the network edge for the selected dates. Website sessions are shown separately when available.</p>
+          <p class="section-lede">Requests and website sessions by country, over the selected dates.</p>
         </div>
         <div class="section-tools">
           <span class="scope-chip scope-range geography-period">Selected period (UTC)</span>
-          ${info("About the location map", "The network edge counts requests for individual pages, files, images, and API calls; one page view can create many requests, and automated traffic is included. Website sessions are a separate measure. Data served from storage includes internal processing and has no location data.")}
+          ${info("About the location map", "The network edge counts requests for individual pages, files, images, and API calls; one page view can create many requests, and automated traffic is included. The edge keeps 30 days, so requests by country cover the last 30 days of a longer range. Website sessions reach back to when website analytics began; countries with fewer than 10 sessions are withheld. Data served from storage has no location data.")}
         </div>
       </div>
       <div id="geography">${MAP_SKELETON}</div>
@@ -324,7 +332,7 @@ export function renderDashboardPage(): string {
       <div class="section-head">
         <div>
           <h2 id="datasets-title">What does NEMAR hold?</h2>
-          <p class="section-lede">The public catalog by recording type, license, and size is from the latest hourly snapshot. The hours of recorded data by channel count are from the latest count, which runs a few times a day.</p>
+          <p class="section-lede">The public catalog by recording type, license, and size is from the hourly snapshot. Hours recorded by channel count are from a count run a few times a day.</p>
         </div>
         <div class="section-tools">${CURRENT_STATE}</div>
       </div>
@@ -332,8 +340,7 @@ export function renderDashboardPage(): string {
       <div id="recorded-hours" class="hours-block">
         <div class="subsection-head">
           <h3>Recorded hours by channel count</h3>
-          <p>Recording time by recording type and number of channels.</p>
-          <p id="recorded-hours-scope" class="hours-scope">Counts only the public datasets converted for in-browser viewing so far, not the whole archive. A recording of two types at once is counted under each type, so totals across tabs overlap.</p>
+          <p id="recorded-hours-scope" class="hours-scope">Public datasets converted for in-browser viewing so far. A recording of two types counts under each, so tabs overlap.</p>
         </div>
         <div id="channel-hours" aria-busy="true">${CHART_SKELETON}</div>
       </div>
@@ -344,7 +351,7 @@ export function renderDashboardPage(): string {
       <div class="section-head">
         <div>
           <h2 id="pipelines-title">What is the latest state of datasets and pipelines?</h2>
-          <p class="section-lede">Counts for archive building, Zarr conversion for in-browser viewing, OpenNeuro imports, publication review, and accounts. Admins manage these in the admin portal.</p>
+          <p class="section-lede">Archives, Zarr conversion for in-browser viewing, OpenNeuro imports, publication review, and accounts.</p>
         </div>
         <div class="section-tools">${CURRENT_STATE}</div>
       </div>

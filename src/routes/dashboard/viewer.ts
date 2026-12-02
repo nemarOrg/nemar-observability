@@ -36,6 +36,7 @@ function viewerMeasure(title, sub) {
 // ---------- first-party ----------
 function renderViewerFirst(root) {
   const range = selectedRange();
+  if (rangePending()) { markRefreshing(root, gridSkeleton); return; }
   if (!validRange(range.start, range.end)) {
     stateMessage(root, "info", "Choose a valid UTC date range.", "The start date must be a real day on or before the end date.");
     return;
@@ -260,6 +261,7 @@ function embedDatasetsCard(block) {
 }
 function renderViewerThird(root) {
   const range = selectedRange();
+  if (rangePending()) { markRefreshing(root, gridSkeleton); return; }
   if (!validRange(range.start, range.end)) {
     stateMessage(root, "info", "Choose a valid UTC date range.", "The start date must be a real day on or before the end date, and a range can span up to 3,660 days.");
     return;

@@ -24,9 +24,8 @@ const state = {
   audienceInvalid: false,
   // The equal-length period before the selected one, for comparisons.
   audiencePrior: null,
-  // The newest closed day inside a multi-day range, loaded on its own for the
-  // website map, which shows one completed UTC day.
-  geoDay: null,
+  // The first day any daily series reported, from the archive window.
+  dayZero: null,
   series: null,
   seriesFailed: false,
   // Every reported day of every daily series, for the all-time strip.
@@ -291,6 +290,16 @@ if ("IntersectionObserver" in window) {
 }
 
 // ---------- range controls ----------
+// The dates a preset button stands for: a number of days, or day0, which waits
+// for the archive to say when the stored series begin (null until then).
+function presetRange(key) {
+  return key === "day0" ? dayZeroRange(state.dayZero) : rangeFor(Number(key));
+}
+// True only while the page boots and has not chosen its first range yet: the
+// inputs are both empty, and figures show as loading rather than as invalid.
+function rangePending() {
+  return document.getElementById("range-start").value === "" && document.getElementById("range-end").value === "";
+}
 function selectedRange() {
   return { start: document.getElementById("range-start").value, end: document.getElementById("range-end").value };
 }
@@ -299,8 +308,13 @@ function syncRangePresets() {
   const end = document.getElementById("range-end").value;
   let matched = false;
   document.querySelectorAll("[data-range]").forEach(function (button) {
-    const range = rangeFor(Number(button.dataset.range));
-    const pressed = start === range.start && end === range.end;
+    const range = presetRange(button.dataset.range);
+    if (button.dataset.range === "day0") {
+      button.disabled = !range;
+      const date = button.querySelector("[data-day0-date]");
+      if (date) date.textContent = range ? shortDay(range.start) + (range.start.slice(0, 4) === range.end.slice(0, 4) ? "" : ", " + range.start.slice(0, 4)) : "";
+    }
+    const pressed = Boolean(range) && start === range.start && end === range.end;
     if (pressed) matched = true;
     button.setAttribute("aria-pressed", String(pressed));
   });
@@ -308,9 +322,10 @@ function syncRangePresets() {
   if (custom) custom.classList.toggle("is-active", !matched);
   const text = validRange(start, end) ? rangeText(start, end) : "";
   const summary = document.getElementById("range-summary");
-  if (summary) summary.textContent = text ? text + " (UTC)" : "Choose a valid date range";
+  const pending = rangePending();
+  if (summary) summary.textContent = text ? text + " (UTC)" : pending ? "Loading dates" : "Choose a valid date range";
   // Every range-driven block names the dates it shows.
-  document.querySelectorAll("[data-range-chip]").forEach(function (chip) { chip.textContent = text || "No valid range"; });
+  document.querySelectorAll("[data-range-chip]").forEach(function (chip) { chip.textContent = text || (pending ? "Loading dates" : "No valid range"); });
 }
 function loadSelectedRange() { syncRangePresets(); loadSeries(); loadAudience(); loadEmbeds(); }
 // One polite announcement per range once its figures have drawn, instead of

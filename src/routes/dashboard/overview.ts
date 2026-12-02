@@ -28,9 +28,13 @@ function countriesReached() {
   const audience = state.audience;
   if (!audience) return null;
   const reach = countriesIn(audience.payload);
-  return reach ? { count: reach.count, top: reach.top, start: audience.start, end: audience.end } : null;
+  // Named by the days the countries really cover: the edge keeps 30 days, so a
+  // longer range is measured over its last 30 only.
+  const covered = audience.payload.cloudflare.country_coverage;
+  return reach ? { count: reach.count, top: reach.top, start: covered.start, end: covered.end } : null;
 }
 function rangePhrase(start, end) {
+  if (isDayZeroRange(start, end, state.dayZero)) return "since " + longDay(start);
   const days = presetFor(start, end);
   if (days) return "in the last " + days + " days";
   return start === end ? "on " + longDay(start) : "from " + rangeText(start, end);
@@ -62,6 +66,7 @@ function renderHeadline() {
 }
 // ---------- daily series lookups ----------
 function dailySpark(series, start, end, label, format) {
+  start = seriesStart(series, start, end);
   const buckets = seriesBuckets(series, start, end, "day");
   if (buckets.filter(function (b) { return b.value !== null; }).length < 2) return null;
   return lineChart({
@@ -143,6 +148,7 @@ function audienceKpi(label, info, build) {
 function seriesKpi(label, info, build) {
   return safeKpi(label, info, function () {
     const range = selectedRange();
+    if (rangePending()) return kpiCard({ label: label, info: info, loading: true });
     if (!validRange(range.start, range.end)) return kpiCard({ label: label, info: info, value: "No range", muted: true, context: "Choose a valid UTC date range." });
     const loaded = selectedSeries();
     if (!loaded && state.seriesFailed) return kpiCard({ label: label, info: info, value: "Unavailable", muted: true, context: "Could not load daily usage for these dates. Unknown is not zero." });
@@ -152,50 +158,53 @@ function seriesKpi(label, info, build) {
     return kpiCard(spec);
   });
 }
+// A KPI from one stored daily series: the days it reported inside the range,
+// from its own day 0 when it began inside the range. A range that reaches back
+// past a series' day 0 has no earlier period to compare, so it shows the daily
+// average instead of a change.
+function dailyTotalSpec(series, start, end, opts) {
+  if (!series) return { value: "Not measured", muted: true, context: opts.missing };
+  const from = seriesStart(series, start, end);
+  const observed = observedTotal(series, from, end);
+  if (!observed.measured) return { value: "Not measured", muted: true, context: "No days reported in these dates. Unknown is not zero.", delta: NO_COMPARISON };
+  const notes = [];
+  let delta = null;
+  const sinceDayZero = from > start || isDayZeroRange(start, end, state.dayZero);
+  if (sinceDayZero) {
+    delta = { direction: "none", text: "About " + opts.format(observed.total / observed.measured) + " a day" };
+    notes.push("Since " + longDay(from) + (from > start ? ", when this source began." : "."));
+  } else {
+    const change = matchedChange(series, start, end);
+    delta = change.matched ? percentDelta(change.current, change.previous, comparisonLabel(change.days)) : null;
+    if (delta && change.matched < change.days) notes.push("Change over the " + plural(change.matched, "day", "days") + " reported in both.");
+  }
+  if (observed.measured < observed.days) notes.unshift(num(observed.measured) + " of " + plural(observed.days, "day", "days") + " reported, through " + shortDay(observed.last) + ".");
+  else if (!sinceDayZero) notes.unshift(rangeSentence(start, end) + ".");
+  return {
+    value: opts.format(observed.total),
+    exact: num(observed.total) + " " + opts.unit,
+    delta: delta || NO_COMPARISON,
+    context: notes.join(" "),
+    caveat: opts.caveat,
+    spark: dailySpark(series, start, end, opts.label, opts.unit === "bytes" ? humanBytes : function (v) { return num(v) + " " + opts.unit; })
+  };
+}
 function renderKpis() {
   const root = document.getElementById("kpis");
   root.textContent = "";
-  const requestInfo = "The network edge counts one request for each page, file, image, or API call. One page view can create many requests, and bots and repeat clients count too. This is not a count of people or completed downloads.";
-  root.appendChild(audienceKpi("Requests", requestInfo, function (payload, start, end) {
-    const cf = payload.cloudflare;
-    if (typeof cf.requests !== "number") return { value: "Not measured", muted: true, context: audienceStatus(cf.status) + ". Unknown is not zero." };
-    const full = fullyMeasured(cf, start, end, "coverage");
-    const coverage = cf.coverage && cf.coverage.start && cf.coverage.end ? rangeText(cf.coverage.start, cf.coverage.end) : "";
-    // The daily line must be for the same dates as the total; while new dates
-    // load, the card shows the old total dimmed and no line.
-    const loaded = state.audienceLoading ? null : seriesFor(start, end);
-    const daily = loaded ? requestSeries(loaded.payload) : null;
-    return {
-      value: compact(cf.requests),
-      exact: num(cf.requests) + " requests",
-      delta: full ? audienceComparison(function (prior, period) {
-        return fullyMeasured(prior.cloudflare, period.start, period.end, "coverage") ? percentDelta(cf.requests, prior.cloudflare.requests, comparisonLabel(period.days)) : null;
-      }) : NO_COMPARISON,
-      context: !full && coverage ? "Measured " + coverage + " only" : rangeSentence(start, end),
-      caveat: "Includes automated traffic; not a count of people.",
-      spark: daily ? dailySpark(daily, start, end, "Requests", function (v) { return num(v) + " requests"; }) : null
-    };
+  const requestInfo = "The network edge counts one request for each page, file, image, or API call. One page view can create many requests, and bots and repeat clients count too. This is not a count of people or completed downloads. Each day's total is stored, so the count reaches back past the edge's own 30 days.";
+  root.appendChild(seriesKpi("Requests", requestInfo, function (payload, start, end) {
+    return dailyTotalSpec(requestSeries(payload), start, end, {
+      label: "Requests", format: compact, unit: "requests", missing: "No request series is reporting.",
+      caveat: "Includes automated traffic; not people."
+    });
   }));
   const servedInfo = "Bytes NEMAR's storage sent out (storage egress), one total per UTC day. This includes internal processing such as Zarr conversions, so it is not a count of completed downloads, and it has no location data.";
   root.appendChild(seriesKpi("Data served", servedInfo, function (payload, start, end) {
-    const series = egressSeries(payload);
-    if (!series) return { value: "Not measured", muted: true, context: "No storage egress series is reporting." };
-    const observed = observedTotal(series, start, end);
-    if (!observed.measured) return { value: "Not measured", muted: true, context: "No days reported in these dates. Unknown is not zero.", delta: NO_COMPARISON };
-    const change = matchedChange(series, start, end);
-    const delta = change.matched ? percentDelta(change.current, change.previous, comparisonLabel(change.days)) : null;
-    const notes = [observed.measured === observed.days
-      ? "Storage egress, " + rangePhrase(start, end) + "."
-      : num(observed.measured) + " of " + plural(observed.days, "day", "days") + " reported, through " + shortDay(observed.last) + "."];
-    if (delta && change.matched < change.days) notes.push("Change over the " + plural(change.matched, "day", "days") + " reported in both.");
-    return {
-      value: humanBytes(observed.total),
-      exact: num(observed.total) + " bytes",
-      delta: delta || NO_COMPARISON,
-      context: notes.join(" "),
-      caveat: "Includes internal processing; not completed downloads.",
-      spark: dailySpark(series, start, end, "Data served", humanBytes)
-    };
+    return dailyTotalSpec(egressSeries(payload), start, end, {
+      label: "Data served", format: humanBytes, unit: "bytes", missing: "No storage egress series is reporting.",
+      caveat: "Includes internal processing."
+    });
   }));
   const countryInfo = "Countries and territories with requests at the network edge in the selected dates. Small daily counts are withheld for privacy, and requests include automated traffic, so this is reach of the service, not a count of researchers.";
   root.appendChild(audienceKpi("Countries with requests", countryInfo, function (payload, start, end) {
@@ -204,7 +213,7 @@ function renderKpis() {
     const full = fullyMeasured(payload.cloudflare, start, end, "country_coverage");
     const covered = payload.cloudflare.country_coverage;
     const notes = [];
-    if (!full && covered.start && covered.end) notes.push("Measured " + rangeText(covered.start, covered.end) + " only.");
+    if (!full && covered.start && covered.end) notes.push("Last " + plural(rangeDays(covered.start, covered.end), "day", "days") + " only (" + rangeText(covered.start, covered.end) + "); the edge keeps 30 days.");
     if (reach.top.length) notes.push("Most requests: " + reach.top.join(", "));
     return {
       value: num(reach.count),
@@ -212,7 +221,7 @@ function renderKpis() {
         if (!fullyMeasured(prior.cloudflare, period.start, period.end, "country_coverage")) return null;
         const before = countriesIn(prior);
         return before ? countDelta(reach.count, before.count, comparisonLabel(period.days)) : null;
-      }) : NO_COMPARISON,
+      }) : null,
       context: notes.join(" "),
       caveat: "Includes automated traffic."
     };
@@ -228,13 +237,19 @@ function renderKpis() {
       };
     }
     const full = fullyMeasured(umami, start, end, "coverage");
+    const covered = umami.coverage;
+    // A range from before website analytics began is measured from its first
+    // day: nothing was missed, there was nothing to record yet.
+    const sinceStart = !full && covered && covered.start > start && covered.end >= end;
     return {
       value: compact(umami.visitors),
       exact: num(umami.visitors) + " anonymous sessions",
       delta: full ? audienceComparison(function (prior, period) {
         return fullyMeasured(prior.umami, period.start, period.end, "coverage") ? percentDelta(umami.visitors, prior.umami.visitors, comparisonLabel(period.days)) : null;
-      }) : PARTIAL_PERIOD,
-      context: "Anonymous unique browsers" + (umami.status === "partial" ? ", partial coverage" : "")
+      }) : sinceStart ? null : PARTIAL_PERIOD,
+      context: sinceStart
+        ? "Since " + longDay(covered.start) + ", when website analytics began."
+        : "Anonymous unique browsers" + (umami.status === "partial" ? ", partial coverage" : "")
     };
   }));
   root.setAttribute("aria-busy", String((!state.audience && !state.audienceFailed && !state.audienceInvalid) || (!selectedSeries() && !state.seriesFailed)));
