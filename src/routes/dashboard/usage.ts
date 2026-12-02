@@ -295,16 +295,16 @@ function fetchSeriesWindow(win) {
         state.archive = payload; state.archiveWindow = { start: win.start, end: win.end }; state.archiveFailed = false;
         state.dayZero = dayZeroOf(payload);
         renderAllTime();
-        archiveSettled();
       }
       // Draw whatever is selected now, if this window holds it; a window is
       // kept only once it has drawn, or when it was not needed yet.
-      const range = selectedRange();
-      if (!validRange(range.start, range.end) || !(win.start <= range.start && win.end >= range.end)) {
-        seriesWindows.push(entry);
-        return;
-      }
+      // The archive is kept before its waiters run, so the first range they
+      // choose is drawn from it instead of being requested again.
       seriesWindows.push(entry);
+      if (isArchive) archiveSettled();
+      const range = selectedRange();
+      if (!validRange(range.start, range.end) || !(win.start <= range.start && win.end >= range.end)) return;
+      if (state.series && state.series.start === range.start && state.series.end === range.end && state.series.payload === payload) return;
       showSeries(entry, range.start, range.end);
     }, function (err) {
       done();
@@ -338,7 +338,7 @@ function renderDataTimeline() {
     const label = seriesTimelineLabel(s);
     if (!marks.some(function (m) { return m.label === label; })) marks.push({ day: s.coverage_start, label: label });
   });
-  if (!marks.length || !state.dayZero) { root.hidden = true; return; }
+  if (!marks.length || !dayZeroRange(state.dayZero)) { root.hidden = true; return; }
   root.hidden = false;
   marks.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; });
   const today = todayUtc();

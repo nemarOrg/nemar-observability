@@ -231,6 +231,7 @@ describe("dashboard page in a real DOM", () => {
     week.country_breakdown_scope = "completed_days";
     week.umami.countries = audienceDay.response.umami.countries;
     week.umami.country_coverage = week.umami.coverage;
+    week.umami.country_visitors = week.umami.visitors;
     const requested: string[] = [];
     const route: Route = async (request, env) => {
       const url = new URL(request.url);
@@ -287,6 +288,55 @@ describe("dashboard page in a real DOM", () => {
     expect(day0.textContent).toContain("Aug 1");
     await until(() => text(document, "data-timeline").includes("Day 0 is"), "the timeline");
     expect(text(document, "data-timeline")).toContain("Data served");
+    expect(errors).toEqual([]);
+  });
+
+  test("boot asks for the archive once and draws day 0 from it", async () => {
+    let timeseriesRequests = 0;
+    const route: Route = async (request, env) => {
+      if (new URL(request.url).pathname.endsWith("/timeseries")) timeseriesRequests++;
+      return direct(request, env);
+    };
+    const { document, errors } = await openPage(true, route);
+    await until(
+      () => !busy(document, "series") && text(document, "series").includes("Data served"),
+      "the charts",
+    );
+    expect(timeseriesRequests).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a range picked while the archive loads is kept", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = false;
+    const route: Route = async (request, env) => {
+      if (new URL(request.url).pathname.endsWith("/timeseries") && !asked) {
+        asked = true;
+        await held;
+      }
+      return direct(request, env);
+    };
+    const { window, document, errors } = await openPage(true, route);
+    await until(() => asked, "the archive request");
+    const seven = document.querySelector('[data-range="7"]') as unknown as {
+      click(): void;
+      getAttribute(n: string): string | null;
+    };
+    seven.click();
+    release();
+    await Bun.sleep(200);
+    await window.happyDOM.waitUntilComplete();
+    expect(seven.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      (
+        document.querySelector('[data-range="day0"]') as unknown as {
+          getAttribute(n: string): string | null;
+        }
+      ).getAttribute("aria-pressed"),
+    ).toBe("false");
     expect(errors).toEqual([]);
   });
 

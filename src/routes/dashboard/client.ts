@@ -42,6 +42,8 @@ document.getElementById("grouping").addEventListener("change", loadSeries);
 // it opens on the last 30 days.
 fetchSeriesWindow(seriesArchiveWindow(todayUtc()));
 whenArchiveSettled(function () {
+  // A range the reader picked while the archive loaded stands.
+  if (!rangePending()) return;
   const initialRange = dayZeroRange(state.dayZero) || rangeFor(30);
   document.getElementById("range-start").value = initialRange.start;
   document.getElementById("range-end").value = initialRange.end;

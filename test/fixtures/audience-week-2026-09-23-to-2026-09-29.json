@@ -4,7 +4,7 @@
   "start": "2026-09-23",
   "end": "2026-09-29",
   "observed_at": "2026-09-30T08:37:07.585Z",
-  "country_breakdown_scope": "multi_day",
+  "country_breakdown_scope": "completed_days",
   "umami": {
    "status": "partial",
    "coverage": {
