@@ -51,41 +51,64 @@ function audienceSourceCard(title, source, definitions, metrics, period) {
   card.appendChild(details);
   return card;
 }
-function audienceEvents(parent, report) {
+// What visitors did on nemar.org, from website analytics events: a card of its
+// own beside the website totals. Viewer opens and interactions are on the
+// Signal viewer tab; the table under the card holds every event with its
+// sessions. A count the source did not measure is "Unknown", never zero.
+const EVENT_LABELS = {
+  citation_click: "Citation lookups",
+  viewer_open: "Viewer opens",
+  viewer_interaction: "Viewer interactions",
+  upload_started: "Uploads started",
+  upload_completed: "Uploads completed"
+};
+const EVENT_CARD = ["citation_click", "upload_started", "upload_completed"];
+function eventsCard(report, period) {
   const status = report && typeof report.status === "string" ? report.status : "unavailable";
-  const section = disclosure("Website interactions: " + audienceStatus(status).toLowerCase(), "audience-events");
-  section.appendChild(el("p", "fine", "Events are recorded unless the visitor has opted out. Event-associated visitors are anonymous distinct sessions, not identified people."));
-  const coverage = report && report.coverage && report.coverage.start && report.coverage.end
-    ? "Verified event coverage: " + rangeText(report.coverage.start, report.coverage.end) + " (UTC)"
-    : "Verified event coverage: unavailable";
-  section.appendChild(el("p", "fine", coverage));
-  const labels = {
-    citation_click: "Citation clicks",
-    viewer_open: "Viewer opens",
-    viewer_interaction: "Viewer interactions",
-    upload_started: "Upload starts",
-    upload_completed: "Upload completions"
-  };
   const rows = Array.isArray(report && report.metrics) ? report.metrics : [];
+  const byName = {};
+  rows.forEach(function (m) { if (m && typeof m.name === "string") byName[m.name] = m; });
+  const card = el("article", "card audience-source");
+  const heading = el("div", "card-head");
+  const titles = el("div", "card-titles");
+  const titleRow = el("div", "title-row");
+  titleRow.appendChild(el("h4", "card-title", "Actions on nemar.org"));
+  titleRow.appendChild(infoDisclosure("About actions on nemar.org", "Counted by website analytics when a visitor looks up a dataset's citations or starts or finishes an upload, recorded unless the visitor has opted out, so they undercount. Downloads are counted by NEMAR's servers instead (see Archive links issued below)."));
+  titles.appendChild(titleRow);
+  heading.appendChild(titles);
+  const covered = report && report.coverage;
+  const sinceStart = period && status === "partial" && covered && covered.start > period.start && covered.end >= period.end;
+  heading.appendChild(sinceStart ? badge("neutral", "Since " + shortDay(covered.start), "neutral") : audienceBadge(status));
+  card.appendChild(heading);
+  if (status === "unconfigured") {
+    card.appendChild(el("p", "fine", "These counts start once website event tracking is confirmed in production. Until then they are unknown, not zero."));
+    return card;
+  }
+  const measures = el("div", "measures");
+  EVENT_CARD.forEach(function (name) { audienceMeasure(measures, EVENT_LABELS[name], byName[name] ? byName[name].events : null); });
+  card.appendChild(measures);
+  const details = disclosure("All events, with anonymous sessions");
   const table = el("table", "data-table");
   const headRow = el("tr");
-  ["Interaction", "Events", "Anonymous sessions"].forEach(function (label, i) {
+  ["Action", "Events", "Anonymous sessions"].forEach(function (label, i) {
     headRow.appendChild(scoped(el("th", i ? "num" : null, label), "col"));
   });
   const thead = el("thead"); thead.appendChild(headRow); table.appendChild(thead);
   const body = el("tbody");
-  rows.forEach(function (metric) {
-    if (!metric || !Object.prototype.hasOwnProperty.call(labels, metric.name)) return;
+  Object.keys(EVENT_LABELS).forEach(function (name) {
+    const metric = byName[name];
     const row = el("tr");
-    row.appendChild(scoped(el("th", null, labels[metric.name]), "row"));
-    row.appendChild(el("td", "num", audienceNumber(metric.events)));
-    row.appendChild(el("td", "num", audienceNumber(metric.visitors)));
+    row.appendChild(scoped(el("th", null, EVENT_LABELS[name]), "row"));
+    row.appendChild(el("td", "num", audienceNumber(metric ? metric.events : null)));
+    row.appendChild(el("td", "num", audienceNumber(metric ? metric.visitors : null)));
     body.appendChild(row);
   });
   table.appendChild(body);
-  section.appendChild(table);
-  if (report && report.note) section.appendChild(el("p", "fine", report.note));
-  parent.appendChild(section);
+  details.appendChild(table);
+  details.appendChild(el("p", "fine", "Verified event coverage: " + (covered && covered.start && covered.end ? rangeText(covered.start, covered.end) + " (UTC)" : "unavailable")));
+  if (report && report.note) details.appendChild(el("p", "fine", report.note));
+  card.appendChild(details);
+  return card;
 }
 function renderAudience(payload) {
   const root = document.getElementById("audience");
@@ -107,8 +130,8 @@ function renderAudience(payload) {
     ],
     { start: payload.start, end: payload.end }
   );
-  audienceEvents(umamiCard, payload.umami.event_metrics);
   grid.appendChild(umamiCard);
+  grid.appendChild(eventsCard(payload.umami.event_metrics, { start: payload.start, end: payload.end }));
   root.appendChild(grid);
   const details = disclosure("How these totals work", "howto-inline");
   details.appendChild(el("p", "fine", "Website totals are queried for the whole selected range, so sessions are counted once, not added across days. Requests are in the overview and the charts above, from the stored daily totals."));

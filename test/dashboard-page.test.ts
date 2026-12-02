@@ -417,6 +417,28 @@ describe("dashboard page in a real DOM", () => {
       expect(errors).toEqual([]);
     });
 
+    test("the Usage tab shows citation lookups and uploads in their own card", async () => {
+      const metrics = {
+        status: "available",
+        coverage: { start: "2026-09-29", end: "2026-09-29" },
+        metrics: [
+          { name: "citation_click", events: 31, visitors: 22 },
+          { name: "upload_started", events: 4, visitors: 3 },
+          { name: "upload_completed", events: 0, visitors: 0 },
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "audience").includes("Actions on nemar.org"), "the card");
+      const shown = text(document, "audience");
+      expect(shown).toContain("Citation lookups31");
+      expect(shown).toContain("Uploads started4");
+      // A measured zero is a zero; an event the source did not report is unknown.
+      expect(shown).toContain("Uploads completed0");
+      expect(shown).toMatch(/Viewer opens\s*Unknown/);
+      expect(errors).toEqual([]);
+    });
+
     test("with event metrics it shows opens and interactions, and their sessions", async () => {
       const metrics = {
         status: "available",

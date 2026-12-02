@@ -440,7 +440,6 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 .measure-label { color: var(--text-3); font-size: var(--fs-xs); }
 .measure-value { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .measure-value.is-muted { color: var(--text-3); font-weight: 500; font-size: var(--fs-md); }
-.audience-events { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .howto-inline { margin-top: var(--space-3); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--space-3); align-items: stretch; }
 .split-main { min-width: 0; }
