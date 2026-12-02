@@ -539,6 +539,14 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 .catalog-grid { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .card-wide { grid-column: 1 / -1; }
 
+/* ---------- coming soon ---------- */
+.soon-card { max-width: 40rem; margin: var(--space-6) auto 0; padding: 40px 32px; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
+.soon-card h2 { margin-top: var(--space-3); font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.02em; }
+.soon-card p { margin-top: var(--space-3); color: var(--text-2); line-height: 1.55; }
+.soon-chip { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
+/* The dates do not apply to a tab that shows nothing yet. */
+.tabbed[data-tab="viewer"] .filterbar { display: none; }
+
 /* ---------- pipelines ---------- */
 .health-meta { margin: calc(-1 * var(--space-3)) 0 var(--space-4); color: var(--text-3); font-size: var(--fs-xs); }
 .health-grid { display: grid; gap: var(--space-4); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; }

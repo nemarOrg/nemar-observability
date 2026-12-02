@@ -42,6 +42,7 @@ describe("dashboard shell", () => {
       ["overview", "overview"],
       ["trends", "overview"],
       ["usage", "usage"],
+      ["viewer", "viewer"],
       ["reach", "reach"],
       ["datasets", "datasets"],
       ["pipelines", "pipelines"],
@@ -56,6 +57,7 @@ describe("dashboard shell", () => {
     expect(DASHBOARD_SECTIONS.map((s) => s.id)).toEqual([
       "overview",
       "usage",
+      "viewer",
       "reach",
       "datasets",
       "pipelines",
@@ -89,7 +91,7 @@ describe("dashboard shell", () => {
     expect(overview).toContain('id="data-timeline"');
     const usage = html.slice(
       html.indexOf('<section id="usage"'),
-      html.indexOf('<section id="reach"'),
+      html.indexOf('<section id="viewer"'),
     );
     expect(usage).toContain('<dl id="all-time" class="alltime-grid" aria-busy="true">');
     expect(usage).toContain(">All time</h2>");
@@ -365,11 +367,6 @@ describe("dashboard shell", () => {
     expect(CLIENT_JS.match(/\bfetch\(/g) ?? []).toEqual(["fetch("]);
     expect(CLIENT_JS).toContain("return fetch(API + path)");
     const reads = [...CLIENT_JS.matchAll(/getJson\("(\/[a-z/]+)/g)].map((m) => m[1]);
-    expect(reads.sort()).toEqual([
-      "/audience",
-      "/snapshot",
-      "/snapshot/history",
-      "/timeseries",
-    ]);
+    expect(reads.sort()).toEqual(["/audience", "/snapshot", "/snapshot/history", "/timeseries"]);
   });
 });

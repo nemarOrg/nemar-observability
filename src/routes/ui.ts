@@ -119,6 +119,7 @@ const PARTNERS: ChromeLink[] = [
 export const DASHBOARD_SECTIONS = [
   { id: "overview", label: "Overview" },
   { id: "usage", label: "Usage" },
+  { id: "viewer", label: "Signal viewer" },
   { id: "reach", label: "Reach" },
   { id: "datasets", label: "Catalog" },
   { id: "pipelines", label: "Pipelines" },
@@ -301,6 +302,14 @@ export function renderDashboardPage(): string {
         <p id="rolling-window">The 30 days up to the latest hourly snapshot.</p>
       </div>
       <div id="usage-snapshot" class="stack">${GRID_SKELETON}</div>
+    </section>
+
+    <section id="viewer" data-tab="viewer" class="coming-soon" aria-labelledby="viewer-title">
+      <div class="soon-card">
+        <span class="scope-chip soon-chip">Coming soon</span>
+        <h2 id="viewer-title">How is the signal viewer used?</h2>
+        <p>This tab will show how often the signal viewer opens on nemar.org, and how often other sites load it embedded in their pages. Embed loads are already being recorded, so that history will be here when the tab opens.</p>
+      </div>
     </section>
 
     <section id="reach" data-tab="reach" aria-labelledby="reach-title">

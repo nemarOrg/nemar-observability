@@ -372,10 +372,14 @@ describe("dashboard page in a real DOM", () => {
     }
   });
 
-  test("the signal viewer section is off the page for now; its data is still recorded", async () => {
+  test("the signal viewer tab says coming soon and asks for nothing; its data is still recorded", async () => {
     const html = renderDashboardPage();
-    expect(html).not.toContain('<section id="viewer"');
-    expect(html).not.toContain('href="#viewer"');
+    const viewer = html.slice(
+      html.indexOf('<section id="viewer"'),
+      html.indexOf('<section id="reach"'),
+    );
+    expect(viewer).toContain("Coming soon");
+    expect(html).toContain('href="#viewer" data-nav-link>Signal viewer</a>');
     // The page never asks for embed loads; the API route itself stays.
     const asked: string[] = [];
     const route: Route = async (request, env) => {
