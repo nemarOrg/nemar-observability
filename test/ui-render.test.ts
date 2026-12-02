@@ -42,7 +42,6 @@ describe("dashboard shell", () => {
       ["overview", "overview"],
       ["trends", "overview"],
       ["usage", "usage"],
-      ["viewer", "viewer"],
       ["reach", "reach"],
       ["datasets", "datasets"],
       ["pipelines", "pipelines"],
@@ -57,7 +56,6 @@ describe("dashboard shell", () => {
     expect(DASHBOARD_SECTIONS.map((s) => s.id)).toEqual([
       "overview",
       "usage",
-      "viewer",
       "reach",
       "datasets",
       "pipelines",
@@ -91,7 +89,7 @@ describe("dashboard shell", () => {
     expect(overview).toContain('id="data-timeline"');
     const usage = html.slice(
       html.indexOf('<section id="usage"'),
-      html.indexOf('<section id="viewer"'),
+      html.indexOf('<section id="reach"'),
     );
     expect(usage).toContain('<dl id="all-time" class="alltime-grid" aria-busy="true">');
     expect(usage).toContain(">All time</h2>");
@@ -362,14 +360,13 @@ describe("dashboard shell", () => {
     expect(CLIENT_JS).not.toMatch(/method\s*:/);
     expect(CLIENT_JS).not.toMatch(/body\s*:/);
     expect(CLIENT_JS).not.toMatch(/credentials\s*:/);
-    // One fetch call site, a bare GET to the public API, and the five reads
-    // that go through it.
+    // One fetch call site, a bare GET to the public API, and the four reads
+    // that go through it (/embeds is off the page with the signal viewer).
     expect(CLIENT_JS.match(/\bfetch\(/g) ?? []).toEqual(["fetch("]);
     expect(CLIENT_JS).toContain("return fetch(API + path)");
     const reads = [...CLIENT_JS.matchAll(/getJson\("(\/[a-z/]+)/g)].map((m) => m[1]);
     expect(reads.sort()).toEqual([
       "/audience",
-      "/embeds",
       "/snapshot",
       "/snapshot/history",
       "/timeseries",

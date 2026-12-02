@@ -364,6 +364,30 @@ describe("dashboard page in a real DOM", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the date inputs cannot be set past today", async () => {
+    const { document } = await openPage(false);
+    const today = new Date().toISOString().slice(0, 10);
+    for (const id of ["range-start", "range-end"]) {
+      expect((document.getElementById(id) as unknown as { max: string }).max).toBe(today);
+    }
+  });
+
+  test("the signal viewer section is off the page for now; its data is still recorded", async () => {
+    const html = renderDashboardPage();
+    expect(html).not.toContain('<section id="viewer"');
+    expect(html).not.toContain('href="#viewer"');
+    // The page never asks for embed loads; the API route itself stays.
+    const asked: string[] = [];
+    const route: Route = async (request, env) => {
+      asked.push(new URL(request.url).pathname);
+      return direct(request, env);
+    };
+    const { document, errors } = await openPage(false, route);
+    await until(() => !busy(document, "kpis"), "the overview");
+    expect(asked.some((p) => p.endsWith("/embeds"))).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
   test("with no stored series the page opens on the last 30 days", async () => {
     const { document, errors } = await openPage(false);
     await until(
