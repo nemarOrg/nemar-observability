@@ -192,18 +192,18 @@ function dailyTotalSpec(series, start, end, opts) {
 function renderKpis() {
   const root = document.getElementById("kpis");
   root.textContent = "";
-  const requestInfo = "The network edge counts one request for each page, file, image, or API call. One page view can create many requests, and bots and repeat clients count too. This is not a count of people or completed downloads. Each day's total is stored, so the count reaches back past the edge's own 30 days.";
-  root.appendChild(seriesKpi("Requests", requestInfo, function (payload, start, end) {
-    return dailyTotalSpec(requestSeries(payload), start, end, {
-      label: "Requests", format: compact, unit: "requests", missing: "No request series is reporting.",
-      caveat: "Includes automated traffic; not people."
-    });
-  }));
   const servedInfo = "Bytes NEMAR's storage sent out (storage egress), one total per UTC day. This includes internal processing such as Zarr conversions, so it is not a count of completed downloads, and it has no location data.";
   root.appendChild(seriesKpi("Data served", servedInfo, function (payload, start, end) {
     return dailyTotalSpec(egressSeries(payload), start, end, {
       label: "Data served", format: humanBytes, unit: "bytes", missing: "No storage egress series is reporting.",
       caveat: "Includes internal processing."
+    });
+  }));
+  const requestInfo = "The network edge counts one request for each page, file, image, or API call. One page view can create many requests, and bots and repeat clients count too. This is not a count of people or completed downloads. Each day's total is stored, so the count reaches back past the edge's own 30 days.";
+  root.appendChild(seriesKpi("Requests", requestInfo, function (payload, start, end) {
+    return dailyTotalSpec(requestSeries(payload), start, end, {
+      label: "Requests", format: compact, unit: "requests", missing: "No request series is reporting.",
+      caveat: "Includes automated traffic; not people."
     });
   }));
   const countryInfo = "Countries and territories with requests at the network edge in the selected dates. Small daily counts are withheld for privacy, and requests include automated traffic, so this is reach of the service, not a count of researchers.";

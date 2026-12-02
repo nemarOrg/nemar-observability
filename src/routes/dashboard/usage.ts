@@ -430,7 +430,11 @@ function renderSeries(payload, start, end) {
     groups.get(plane.key).series.push(series);
   });
   const grouping = document.getElementById("grouping").value;
-  groups.forEach(function (group) {
+  // Data served leads: bytes delivered say most about use. Requests (inflated
+  // by automated traffic) and website activity follow, then anything pushed.
+  const PLANE_ORDER = ["egress", "cf", "website"];
+  function planeRank(key) { const i = PLANE_ORDER.indexOf(key); return i < 0 ? PLANE_ORDER.length : i; }
+  Array.from(groups.values()).sort(function (a, b) { return planeRank(a.plane.key) - planeRank(b.plane.key); }).forEach(function (group) {
     const card = el("section", "card series-card");
     const groupHeading = el("div", "card-head");
     const titleRow = el("div", "title-row");
