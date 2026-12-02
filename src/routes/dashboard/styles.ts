@@ -250,15 +250,15 @@ button, input, select { font: inherit; color: inherit; }
 .segmented button.day0-preset[aria-pressed="true"] .day0-date { color: var(--accent-text); }
 .day0-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 500; color: var(--accent-text); background: var(--accent-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Day 0 to today along the bottom of the band, an electrode where each daily source began. */
-.data-timeline { margin-top: 40px; }
-.timeline-title { color: var(--hero-muted); font-size: var(--fs-sm); font-weight: 500; }
-.timeline-track { position: relative; list-style: none; margin: 8px 40px 0 0; padding: 0; height: 46px; border-top: 1px solid var(--hero-rule); }
+.data-timeline { margin: 0; min-width: 0; }
+.timeline-title { color: var(--hero-muted); font-size: var(--fs-xs); font-weight: 500; }
+.timeline-track { position: relative; list-style: none; margin: 6px 28px 0 0; padding: 0; height: 38px; border-top: 1px solid var(--hero-rule); }
 .timeline-mark { position: absolute; top: -6px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: nowrap; }
 .timeline-mark.is-first { transform: none; align-items: flex-start; }
 @media (max-width: 720px) {
   .timeline-mark.is-above { top: auto; bottom: calc(100% - 6px); }
   .timeline-mark.is-above .timeline-dot { order: 2; }
-  .timeline-track { margin-top: 40px; }
+  .timeline-track { margin-top: 48px; }
 }
 .timeline-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--brand-electrode-bright); box-shadow: 0 0 0 3px var(--hero-bg); }
 .timeline-mark.is-today .timeline-dot { background: var(--hero-bg); border: 2px solid var(--hero-text); }
@@ -343,17 +343,18 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 .empty-body { margin-top: 2px; font-size: var(--fs-sm); }
 
 /* ---------- overview ---------- */
-.hero { padding-top: var(--space-6); }
+.hero { padding-top: var(--space-5); }
 /* The overview opens on the archive's own medium: a recording trace of the
    daily data served since day 0, on NEMAR navy, with an electrode where each
    source began. */
-.hero-band { position: relative; overflow: hidden; isolation: isolate; padding: 40px 40px 24px; border-radius: 20px; background: var(--hero-bg); color: var(--hero-text); }
-.hero-trace { display: block; width: calc(100% - 40px); height: 96px; margin-top: 12px; overflow: visible; }
+.hero-band { position: relative; overflow: hidden; isolation: isolate; display: grid; gap: 20px 40px; padding: 24px 28px 18px; border-radius: 16px; background: var(--hero-bg); color: var(--hero-text); }
+@media (min-width: 1000px) { .hero-band { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: end; } }
+.hero-trace { display: block; width: calc(100% - 28px); height: 52px; margin-top: 6px; overflow: visible; }
 .hero-trace-line { fill: none; stroke: var(--hero-trace); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .hero-copy { max-width: 46rem; }
-.hero-title { font-size: clamp(26px, 2vw + 16px, 42px); line-height: 1.16; font-weight: 500; letter-spacing: -0.025em; color: var(--hero-muted); text-wrap: balance; }
+.hero-title { font-size: clamp(20px, 0.8vw + 15px, 26px); line-height: 1.25; font-weight: 500; letter-spacing: -0.025em; color: var(--hero-muted); text-wrap: balance; }
 .hero-title .fact { color: var(--hero-text); font-weight: 600; }
-.hero-lede { margin-top: var(--space-4); color: var(--hero-muted); font-size: var(--fs-md); line-height: 1.55; max-width: 62ch; }
+.hero-lede { margin-top: var(--space-2); color: var(--hero-muted); font-size: var(--fs-sm); line-height: 1.5; max-width: 62ch; }
 .kpi-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-5); color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
 .kpi-grid { display: grid; gap: var(--space-3); margin-top: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .kpi { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; min-height: 156px; }
@@ -750,7 +751,7 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
   .range-custom > summary .custom-label { display: none; }
   main > section { padding-top: var(--space-6); }
   .hero { padding-top: var(--space-5); }
-  .hero-band { padding: 28px 20px 20px; border-radius: 16px; }
+  .hero-band { padding: 20px 18px 16px; }
   .card { padding: 16px; }
   .kpi { padding: 14px; min-height: 140px; }
   .kpi-value { font-size: 26px; }
