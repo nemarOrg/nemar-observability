@@ -15,6 +15,8 @@ export interface UmamiAudience {
   coverage: AudienceCoverage | null;
   country_coverage: AudienceCoverage | null;
   visitors: number | null;
+  /** Unique sessions over country_coverage, the map's total (null without countries). */
+  country_visitors: number | null;
   visits: number | null;
   pageviews: number | null;
   event_metrics: UmamiEventReport;
@@ -43,6 +45,7 @@ function emptyAudience(
     coverage,
     country_coverage: null,
     visitors: null,
+    country_visitors: null,
     visits: null,
     pageviews: null,
     event_metrics: emptyUmamiEventReport(
@@ -254,13 +257,19 @@ async function fetchJson(url: URL, apiKey: string): Promise<unknown> {
   return (await response.json()) as unknown;
 }
 
-/** Fetch selected-range totals and country metrics without exposing the API key. */
+/**
+ * Fetch selected-range totals and country metrics without exposing the API key.
+ * Countries are queried from the range start through `countryEnd` (the last
+ * completed UTC day the caller allows), clipped to what Umami holds; null asks
+ * for no countries.
+ */
 export async function fetchUmamiAudience(
   env: Bindings,
   requestedStart: string,
   requestedEnd: string,
-  includeCountryBreakdown = true,
+  countryEnd: string | null = requestedEnd,
 ): Promise<UmamiAudience> {
+  const includeCountryBreakdown = countryEnd !== null && countryEnd >= requestedStart;
   const baseUrl = env.UMAMI_BASE_URL?.trim();
   const websiteId = env.UMAMI_WEBSITE_ID?.trim();
   const apiKey = env.UMAMI_API_KEY?.trim();
@@ -308,17 +317,30 @@ export async function fetchUmamiAudience(
 
   const coverage = { start: isoDateAt(startAt), end: isoDateAt(endAt) };
   const clipped = startAt > requestedStartAt || endAt < requestedEndAt;
-  const canQueryCountryBreakdown =
-    includeCountryBreakdown && startAt === requestedStartAt && endAt === requestedEndAt;
+  const countryStartAt = startAt;
+  const countryEndAt = includeCountryBreakdown
+    ? Math.min(dateAtUtcMidnight(countryEnd as string) + 86_400_000 - 1, available.endAt)
+    : -1;
+  const canQueryCountryBreakdown = includeCountryBreakdown && countryStartAt <= countryEndAt;
+  const countryCoverage = canQueryCountryBreakdown
+    ? { start: isoDateAt(countryStartAt), end: isoDateAt(countryEndAt) }
+    : null;
   const params = { startAt: String(startAt), endAt: String(endAt) };
-  const [[statsResult, countryResult], eventMetrics] = await Promise.all([
+  const countryParams = { startAt: String(countryStartAt), endAt: String(countryEndAt) };
+  // The map's total must cover the same days as its rows: when the range runs
+  // into today, the country window stops at yesterday and has its own count.
+  const countryWindowDiffers = canQueryCountryBreakdown && countryEndAt !== endAt;
+  const [[statsResult, countryResult, countryStatsResult], eventMetrics] = await Promise.all([
     Promise.allSettled([
       fetchJson(endpoint(base, `${websitePath}/stats`, params), apiKey),
       canQueryCountryBreakdown
         ? fetchJson(
-            endpoint(base, `${websitePath}/metrics`, { ...params, type: "country" }),
+            endpoint(base, `${websitePath}/metrics`, { ...countryParams, type: "country" }),
             apiKey,
           )
+        : Promise.resolve(null),
+      countryWindowDiffers
+        ? fetchJson(endpoint(base, `${websitePath}/stats`, countryParams), apiKey)
         : Promise.resolve(null),
     ]),
     eventMetricsPromise,
@@ -330,6 +352,11 @@ export async function fetchUmamiAudience(
       ? parseCountryRows(countryResult.value)
       : null;
   const statsAvailable = stats !== null;
+  const countryStats = countryWindowDiffers
+    ? countryStatsResult.status === "fulfilled"
+      ? parseStats(countryStatsResult.value)
+      : null
+    : stats;
   const countriesAvailable =
     !includeCountryBreakdown || (canQueryCountryBreakdown && countries !== null);
   if (!statsAvailable) console.error("[audience] Umami summary request failed or was invalid");
@@ -353,7 +380,7 @@ export async function fetchUmamiAudience(
     notes.push(
       canQueryCountryBreakdown
         ? "Website country values are unavailable."
-        : "Website country values are unavailable because source coverage does not include the full selected UTC day.",
+        : "Website country values are unavailable because no completed UTC day in the range has website data.",
     );
   }
   if (includeCountryBreakdown && countriesAvailable) {
@@ -365,8 +392,10 @@ export async function fetchUmamiAudience(
   return {
     status,
     coverage,
-    country_coverage: canQueryCountryBreakdown && countriesAvailable ? coverage : null,
+    country_coverage: countriesAvailable ? countryCoverage : null,
     visitors: stats?.visitors ?? null,
+    country_visitors:
+      countriesAvailable && countryCoverage ? (countryStats?.visitors ?? null) : null,
     visits: stats?.visits ?? null,
     pageviews: stats?.pageviews ?? null,
     event_metrics: eventMetrics,

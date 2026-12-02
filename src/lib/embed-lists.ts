@@ -57,6 +57,7 @@ import {
   websiteBase,
 } from "./embeds";
 import { publicDatasetIds } from "./sql";
+import { loadDayZero } from "./store";
 
 const nextDay = (day: string) => shiftDay(day, 1);
 
@@ -225,9 +226,12 @@ export async function loadEmbedLists(
   const key = windowKey(env, window, now);
   let entry = memo.entries.get(key);
   if (!entry || now.getTime() - entry.at >= MEMO_TTL_MS) {
-    const loaded = isPresetRange(start, end, now)
-      ? loadSharedPreset(env, start, end, window, now, options)
-      : computeLists(env, start, end, window, now);
+    // Decided inside the memoized promise, so concurrent requests share it.
+    const loaded = isPagePreset(env, start, end, now).then((preset) =>
+      preset
+        ? loadSharedPreset(env, start, end, window, now, options)
+        : computeLists(env, start, end, window, now, false),
+    );
     entry = { at: now.getTime(), loaded };
     if (memo.entries.size >= MEMO_MAX)
       memo.entries.delete(memo.entries.keys().next().value as string);
@@ -344,7 +348,7 @@ async function loadSharedPreset(
   };
   const computeAndShare = async (): Promise<Loaded> => {
     try {
-      const loaded = await computeLists(env, start, end, window, now);
+      const loaded = await computeLists(env, start, end, window, now, true);
       if (shareable(loaded)) {
         try {
           await writePresetAnswer(env.OBS_DB, key, JSON.stringify(loaded.data), now);
@@ -396,18 +400,33 @@ async function claimExtraQuery(env: Bindings, now: Date, pool: BudgetPool): Prom
   }
 }
 
+// A window the page offers: a fixed-length preset, or "since day 0". Day 0 is
+// read only when the length alone does not decide it; a store that cannot say
+// leaves the window custom, which costs only the pool it draws from.
+async function isPagePreset(env: Bindings, start: string, end: string, now: Date) {
+  if (isPresetRange(start, end, now)) return true;
+  if (!isPresetRange(start, end, now, start)) return false;
+  try {
+    return isPresetRange(start, end, now, await loadDayZero(env.OBS_DB));
+  } catch (err) {
+    console.error("[embeds] day 0 not loaded:", err);
+    return false;
+  }
+}
+
 async function computeLists(
   env: Bindings,
   start: string,
   end: string,
   window: { start: string; end: string; clipped: boolean },
   now: Date,
+  preset: boolean,
 ): Promise<Loaded> {
   const failed = (note: string): Loaded => ({
     kind: "failed",
     lists: bothBlocks("unavailable", note),
   });
-  const pool = isPresetRange(start, end, now) ? "preset" : "custom";
+  const pool = preset ? "preset" : "custom";
   let claimed: boolean;
   try {
     claimed = await claimQueryBudget(

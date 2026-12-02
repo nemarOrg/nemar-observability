@@ -258,48 +258,45 @@ apiRoutes.get("/audience", async (c) => {
 
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
+  // Website countries cover the range's completed UTC days: the day in progress
+  // is left out, and a range with no completed day gets none.
   const countryBreakdownScope =
-    start !== end
-      ? "multi_day"
-      : start > today
-        ? "future_day"
-        : start === today
-          ? "in_progress_day"
-          : "single_completed_day";
-  const includeUmamiCountryBreakdown = countryBreakdownScope === "single_completed_day";
+    start < today ? "completed_days" : start > today ? "future_day" : "in_progress_day";
+  const lastCompletedDay = new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const umamiCountryEnd =
+    countryBreakdownScope === "completed_days" ? (end < today ? end : lastCompletedDay) : null;
   const includeCloudflareCountryBreakdown = start < today;
   const countryRangeNote =
-    countryBreakdownScope === "single_completed_day"
-      ? undefined
-      : countryBreakdownScope === "in_progress_day"
-        ? "Website sessions by country require one completed UTC day; select a date before today."
-        : countryBreakdownScope === "future_day"
-          ? "Website sessions by country are unavailable for future UTC days; select a completed UTC day."
-          : "Website sessions by country are available only for one completed UTC day.";
-  const umamiPromise = fetchUmamiAudience(c.env, start, end, includeUmamiCountryBreakdown).catch(
-    () => {
-      console.error("[api] Umami audience request failed");
-      return {
-        status: "unavailable" as const,
-        coverage: null,
-        country_coverage: null,
-        visitors: null,
-        visits: null,
-        pageviews: null,
-        event_metrics: emptyUmamiEventReport(
-          "unavailable",
-          "Website event data is currently unavailable.",
-        ),
-        countries: [],
-        note: "Website analytics data is currently unavailable.",
-      };
-    },
-  );
+    countryBreakdownScope === "in_progress_day"
+      ? "Website sessions by country need a completed UTC day; select a date before today."
+      : countryBreakdownScope === "future_day"
+        ? "Website sessions by country are unavailable for future UTC days."
+        : undefined;
+  const umamiPromise = fetchUmamiAudience(c.env, start, end, umamiCountryEnd).catch(() => {
+    console.error("[api] Umami audience request failed");
+    return {
+      status: "unavailable" as const,
+      coverage: null,
+      country_coverage: null,
+      visitors: null,
+      country_visitors: null,
+      visits: null,
+      pageviews: null,
+      event_metrics: emptyUmamiEventReport(
+        "unavailable",
+        "Website event data is currently unavailable.",
+      ),
+      countries: [],
+      note: "Website analytics data is currently unavailable.",
+    };
+  });
   const [umami, cloudflare] = await Promise.all([
     umamiPromise,
     loadCloudflareAudience(c.env, start, end, now, includeCloudflareCountryBreakdown),
   ]);
-  const umamiCountries = includeUmamiCountryBreakdown
+  const umamiCountries = umamiCountryEnd
     ? summarizeCountries(umami.countries)
     : { countries: [], suppressedSmallCountries: false, omittedUnreportedCountries: false };
   const umamiNotes = [umami.note, countryRangeNote];
@@ -322,6 +319,7 @@ apiRoutes.get("/audience", async (c) => {
       coverage: umami.coverage,
       country_coverage: umami.country_coverage,
       visitors: umami.visitors,
+      country_visitors: umami.country_visitors,
       visits: umami.visits,
       pageviews: umami.pageviews,
       event_metrics: umami.event_metrics,

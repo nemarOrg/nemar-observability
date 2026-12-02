@@ -252,15 +252,21 @@ function renderHealth(sections) {
     stateMessage(root, "info", "No pipeline sections in this snapshot", "Their current state is unknown until a pipeline reports.");
     return;
   }
-  const cards = sections.map(healthCard);
-  const place = function () { packCards(root, cards); };
-  place();
+  healthCards = sections.map(healthCard);
+  packCards(root, healthCards);
+  // Packed again whenever the width changes, including from zero: the grid is
+  // measured while its tab is hidden, so the first real pack is when it shows.
   if (!root.dataset.packed) {
     root.dataset.packed = "1";
-    let timer = null;
-    window.addEventListener("resize", function () { clearTimeout(timer); timer = setTimeout(place, 150); });
+    let lastWidth = -1;
+    observeWidth(root, function (width) {
+      if (width === lastWidth) return;
+      lastWidth = width;
+      packCards(root, healthCards);
+    });
   }
 }
+let healthCards = [];
 // Cards go into plain stacked columns, each to the shortest one so far, so short
 // cards leave no holes. (CSS multi-column was tried and could leave the page unpainted.)
 function packCards(root, cards) {

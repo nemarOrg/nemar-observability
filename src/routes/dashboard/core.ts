@@ -24,9 +24,8 @@ const state = {
   audienceInvalid: false,
   // The equal-length period before the selected one, for comparisons.
   audiencePrior: null,
-  // The newest closed day inside a multi-day range, loaded on its own for the
-  // website map, which shows one completed UTC day.
-  geoDay: null,
+  // The first day any daily series reported, from the archive window.
+  dayZero: null,
   series: null,
   seriesFailed: false,
   // Every reported day of every daily series, for the all-time strip.
@@ -276,21 +275,56 @@ document.querySelectorAll(".nav-menu a").forEach(function (link) {
     if (menu) menu.open = false;
   });
 });
-if ("IntersectionObserver" in window) {
-  const navObserver = new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (!entry.isIntersecting) return;
-      const id = entry.target.id;
-      document.querySelectorAll("[data-nav-link]").forEach(function (link) {
-        if (link.getAttribute("href") === "#" + id) link.setAttribute("aria-current", "true");
-        else link.removeAttribute("aria-current");
-      });
-    });
-  }, { rootMargin: "-35% 0px -60% 0px" });
-  document.querySelectorAll("main > section[id]").forEach(function (section) { navObserver.observe(section); });
+// ---------- tabs ----------
+// One tab shows at a time, and the address names it (#reach), so a link, the
+// back button, and a reload land on the same tab. A hash that names something
+// inside a tab (#recorded-hours, or the hours explorer's #hours= view) opens
+// the tab that holds it. Without this script every section shows.
+function tabForHash(hash) {
+  const text = String(hash || "");
+  if (text.indexOf("#hours=") === 0) return "datasets";
+  let target = null;
+  try { target = text.length > 1 ? document.getElementById(decodeURIComponent(text.slice(1))) : null; } catch (err) { target = null; }
+  const holder = target && target.closest ? target.closest("[data-tab]") : null;
+  return holder ? holder.dataset.tab : "overview";
 }
+function showTab(tab) {
+  document.body.classList.add("tabbed");
+  document.body.dataset.tab = tab;
+  document.querySelectorAll("main > section[data-tab]").forEach(function (section) {
+    section.classList.toggle("is-active-tab", section.dataset.tab === tab);
+  });
+  document.querySelectorAll("[data-nav-link]").forEach(function (link) {
+    if (link.getAttribute("href") === "#" + tab) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+}
+document.querySelectorAll("[data-nav-link]").forEach(function (link) {
+  link.addEventListener("click", function (event) {
+    const tab = tabForHash(link.getAttribute("href"));
+    event.preventDefault();
+    if (location.hash !== "#" + tab) {
+      try { history.pushState(null, "", "#" + tab); } catch (err) { console.error("[ui] could not put the tab in the address:", err); }
+    }
+    showTab(tab);
+    window.scrollTo(0, 0);
+  });
+});
+window.addEventListener("popstate", function () { showTab(tabForHash(location.hash)); });
+window.addEventListener("hashchange", function () { showTab(tabForHash(location.hash)); });
+showTab(tabForHash(location.hash));
 
 // ---------- range controls ----------
+// The dates a preset button stands for: a number of days, or day0, which waits
+// for the archive to say when the stored series begin (null until then).
+function presetRange(key) {
+  return key === "day0" ? dayZeroRange(state.dayZero) : rangeFor(Number(key));
+}
+// True only while the page boots and has not chosen its first range yet: the
+// inputs are both empty, and figures show as loading rather than as invalid.
+function rangePending() {
+  return document.getElementById("range-start").value === "" && document.getElementById("range-end").value === "";
+}
 function selectedRange() {
   return { start: document.getElementById("range-start").value, end: document.getElementById("range-end").value };
 }
@@ -299,8 +333,13 @@ function syncRangePresets() {
   const end = document.getElementById("range-end").value;
   let matched = false;
   document.querySelectorAll("[data-range]").forEach(function (button) {
-    const range = rangeFor(Number(button.dataset.range));
-    const pressed = start === range.start && end === range.end;
+    const range = presetRange(button.dataset.range);
+    if (button.dataset.range === "day0") {
+      button.disabled = !range;
+      const date = button.querySelector("[data-day0-date]");
+      if (date) date.textContent = range ? shortDay(range.start) + (range.start.slice(0, 4) === range.end.slice(0, 4) ? "" : ", " + range.start.slice(0, 4)) : "";
+    }
+    const pressed = Boolean(range) && start === range.start && end === range.end;
     if (pressed) matched = true;
     button.setAttribute("aria-pressed", String(pressed));
   });
@@ -308,11 +347,12 @@ function syncRangePresets() {
   if (custom) custom.classList.toggle("is-active", !matched);
   const text = validRange(start, end) ? rangeText(start, end) : "";
   const summary = document.getElementById("range-summary");
-  if (summary) summary.textContent = text ? text + " (UTC)" : "Choose a valid date range";
+  const pending = rangePending();
+  if (summary) summary.textContent = text ? text + " (UTC)" : pending ? "Loading dates" : "Choose a valid date range";
   // Every range-driven block names the dates it shows.
-  document.querySelectorAll("[data-range-chip]").forEach(function (chip) { chip.textContent = text || "No valid range"; });
+  document.querySelectorAll("[data-range-chip]").forEach(function (chip) { chip.textContent = text || (pending ? "Loading dates" : "No valid range"); });
 }
-function loadSelectedRange() { syncRangePresets(); loadSeries(); loadAudience(); loadEmbeds(); }
+function loadSelectedRange() { syncRangePresets(); loadSeries(); loadAudience(); }
 // One polite announcement per range once its figures have drawn, instead of
 // every container reading itself out. The first load is not announced; the
 // page is already being read from the top.

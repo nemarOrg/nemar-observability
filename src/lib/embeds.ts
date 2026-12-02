@@ -86,18 +86,30 @@ export const LIST_QUERY_COST = 2;
  * 300 of the 1,200 in five minutes (a quarter), and the hourly cron adds a few.
  *
  * The 60 are two pools of 30. The windows the page itself offers (7, 30, 90 and
- * 365 days ending yesterday or today) draw on "preset", which has at most eight
- * distinct windows and so a small, bounded demand; every other window draws on
+ * 365 days, and "since day 0", the first day of stored daily usage, each ending
+ * yesterday or today) draw on "preset", which has at most ten distinct windows
+ * and so a small, bounded demand; every other window draws on
  * "custom". A flood of distinct custom windows therefore exhausts only the
  * custom pool: the presets the page opens with keep loading for everyone.
  */
 export const LIST_QUERIES_PER_MINUTE = { preset: 30, custom: 30 } as const;
 
-/** True for a range the page's own preset buttons send (or the same ending today). */
-export function isPresetRange(start: string, end: string, now: Date): boolean {
+/**
+ * True for a range the page's own preset buttons send (or the same ending today).
+ * `dayZero` is the first day of stored daily usage, where "Since day 0" starts;
+ * its start is fixed, so it adds only two windows.
+ */
+export function isPresetRange(
+  start: string,
+  end: string,
+  now: Date,
+  dayZero: string | null = null,
+): boolean {
   const today = dayOf(now.getTime());
   if (end !== today && end !== shiftDay(today, -1)) return false;
-  return [7, 30, 90, 365].includes(rangeDays(start, end));
+  return (
+    [7, 30, 90, 365].includes(rangeDays(start, end)) || (dayZero !== null && start === dayZero)
+  );
 }
 
 export const DAY_MS = 86_400_000;

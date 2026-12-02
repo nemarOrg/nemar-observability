@@ -12,7 +12,10 @@ const range = clientLogic([
   "inProgressNote",
   "presetFor",
   "priorRange",
-  "geographyDayFor",
+  "dayZeroOf",
+  "dayZeroRange",
+  "isDayZeroRange",
+  "seriesStart",
   "seriesArchiveWindow",
   "observedTotal",
   "matchedChange",
@@ -88,11 +91,14 @@ describe("dashboard date ranges", () => {
     expect(range.rangeFor(7, today)).toEqual({ start: "2026-09-21", end: "2026-09-27" });
     expect(range.rangeFor(30, today)).toEqual({ start: "2026-08-29", end: "2026-09-27" });
     expect(range.rangeFor(365, "2024-03-01")).toEqual({ start: "2023-03-02", end: "2024-02-29" });
-    for (const days of [7, 30, 90, 365]) {
+    for (const days of [7, 30, 90]) {
       const preset = range.rangeFor(days, today);
       expect(range.rangeDays(preset.start, preset.end)).toBe(days);
       expect(range.presetFor(preset.start, preset.end, today)).toBe(days);
     }
+    // A year is no longer a preset; "Since day 0" took its place.
+    const year = range.rangeFor(365, today);
+    expect(range.presetFor(year.start, year.end, today)).toBeNull();
     // Same length, other dates: not a preset.
     expect(range.presetFor("2026-09-20", "2026-09-26", today)).toBeNull();
     expect(range.presetFor("2026-09-21", "2026-09-27", "2026-09-29")).toBeNull();
@@ -218,18 +224,47 @@ describe("dashboard change labels", () => {
   });
 });
 
-describe("the day the website map shows", () => {
-  test("is the last day of a range that ended before today", () => {
-    expect(range.geographyDayFor("2026-09-01", "2026-09-20", "2026-09-30")).toBe("2026-09-20");
+describe("day 0", () => {
+  // The live series' first days: S3 egress Aug 1, edge requests Sep 1, website
+  // page views Sep 28, 2026.
+  const live = {
+    series: [
+      { coverage_start: "2026-09-01" },
+      { coverage_start: "2026-08-01" },
+      { coverage_start: "2026-09-28" },
+      { coverage_start: "not a day" },
+    ],
+  };
+
+  test("is the first day any series covers", () => {
+    expect(range.dayZeroOf(live)).toBe("2026-08-01");
+    expect(range.dayZeroOf({ series: [] })).toBeNull();
+    expect(range.dayZeroOf(null)).toBeNull();
   });
 
-  test("is yesterday for a range that reaches today or later", () => {
-    expect(range.geographyDayFor("2026-09-01", "2026-09-30", "2026-09-30")).toBe("2026-09-29");
-    expect(range.geographyDayFor("2026-09-01", "2026-10-05", "2026-09-30")).toBe("2026-09-29");
+  test("its range runs from day 0 through yesterday", () => {
+    expect(range.dayZeroRange("2026-08-01", "2026-12-02")).toEqual({
+      start: "2026-08-01",
+      end: "2026-12-01",
+    });
+    expect(range.isDayZeroRange("2026-08-01", "2026-12-01", "2026-08-01", "2026-12-02")).toBe(true);
+    expect(range.isDayZeroRange("2026-08-02", "2026-12-01", "2026-08-01", "2026-12-02")).toBe(
+      false,
+    );
+    // No day 0, or day 0 is today: no range, the page falls back to 30 days.
+    expect(range.dayZeroRange(null, "2026-12-02")).toBeNull();
+    expect(range.dayZeroRange("2026-12-02", "2026-12-02")).toBeNull();
   });
 
-  test("is null when the range holds no closed day", () => {
-    expect(range.geographyDayFor("2026-09-30", "2026-09-30", "2026-09-30")).toBeNull();
-    expect(range.geographyDayFor("2026-10-01", "2026-10-05", "2026-09-30")).toBeNull();
+  test("each series starts at its own first day when that is inside the range", () => {
+    const requests = { coverage_start: "2026-09-01" };
+    expect(range.seriesStart(requests, "2026-08-01", "2026-12-01")).toBe("2026-09-01");
+    // Already covered from the range start: unchanged.
+    expect(range.seriesStart(requests, "2026-11-02", "2026-12-01")).toBe("2026-11-02");
+    // Begins after the range ends: unchanged, so the chart says nothing was reported.
+    expect(range.seriesStart(requests, "2026-07-01", "2026-07-31")).toBe("2026-07-01");
+    expect(range.seriesStart({ coverage_start: "bad" }, "2026-08-01", "2026-12-01")).toBe(
+      "2026-08-01",
+    );
   });
 });

@@ -323,6 +323,25 @@ describe("preset answers shared across isolates", () => {
     expect(budgetUsed(obs, "custom")).toBe(0);
   });
 
+  // "Since day 0" starts on the first day of stored daily usage. With a store
+  // whose series begin Aug 1, that window draws on the preset pool; the same
+  // length from another start does not.
+  test("the page's since-day-0 window draws on the preset pool", async () => {
+    ae = stubAe();
+    obs.run(
+      `INSERT INTO daily_series (section_key, series_key, source, label, unit, aggregation, timezone,
+        coverage_start, coverage_end, freshness_after_hours, updated_at)
+       VALUES ('egress', 's3_bytes_downloaded', 'aws-s3-cloudwatch', 'S3 bytes downloaded', 'bytes',
+        'sum', 'UTC', '2026-08-01', '2026-10-04', 36, '2026-10-05T00:00:00Z')`,
+    );
+    await loadEmbedLists(env(), "2026-08-01", "2026-10-04", NOW);
+    expect(budgetUsed(obs, "preset")).toBe(2);
+    expect(budgetUsed(obs, "custom")).toBe(0);
+    resetEmbedListsMemo();
+    await loadEmbedLists(env(), "2026-08-02", "2026-10-04", NOW);
+    expect(budgetUsed(obs, "custom")).toBe(2);
+  });
+
   test("a shared answer is reused for 60 seconds and recomputed after", async () => {
     ae = stubAe();
     const [start, end] = PRESETS[0];
@@ -733,6 +752,11 @@ describe("the memo and the shared query budget", () => {
     // Not a preset: another length, or ending another day.
     expect(isPresetRange("2026-09-27", "2026-10-04", NOW)).toBe(false);
     expect(isPresetRange("2026-09-27", "2026-10-03", NOW)).toBe(false);
+    // Since day 0: only from that day, ending yesterday or today.
+    expect(isPresetRange("2026-08-01", "2026-10-04", NOW, "2026-08-01")).toBe(true);
+    expect(isPresetRange("2026-08-01", "2026-10-05", NOW, "2026-08-01")).toBe(true);
+    expect(isPresetRange("2026-08-01", "2026-10-02", NOW, "2026-08-01")).toBe(false);
+    expect(isPresetRange("2026-08-02", "2026-10-04", NOW, "2026-08-01")).toBe(false);
   });
 
   test("a budget that cannot be claimed fails closed", async () => {

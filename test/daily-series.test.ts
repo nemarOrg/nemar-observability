@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import worker from "../src/index";
-import { loadDailySeries, saveDailySeries } from "../src/lib/store";
+import { loadDailySeries, loadDayZero, saveDailySeries } from "../src/lib/store";
 import { asD1 } from "./helpers/d1";
 import { MIGRATIONS } from "./helpers/migrations";
 
@@ -30,6 +30,34 @@ const SERIES = {
 };
 
 describe("daily series store and API", () => {
+  // The server's day 0 (which window counts as the "Since day 0" embed preset)
+  // and the page's (the earliest coverage_start in the series it is served) are
+  // computed apart, so they must agree: every series comes back, even one with
+  // no points inside the requested window.
+  test("day 0 is the same in the store and in the series the page reads", async () => {
+    expect(await loadDayZero(db)).toBeNull();
+    await saveDailySeries(db, "website", "umami", [SERIES], "2026-09-03T10:00:00.000Z");
+    await saveDailySeries(
+      db,
+      "egress",
+      "aws-s3-cloudwatch",
+      [
+        {
+          ...SERIES,
+          key: "s3_bytes_downloaded",
+          unit: "bytes",
+          coverage_start: "2026-08-01",
+          points: [{ date: "2026-09-02", value: 7 }],
+        },
+      ],
+      "2026-09-03T10:00:00.000Z",
+    );
+    const served = await loadDailySeries(db, "2026-09-02", "2026-09-03");
+    const pageDayZero = served.map((s) => s.coverage_start).sort()[0];
+    expect(await loadDayZero(db)).toBe("2026-08-01");
+    expect(pageDayZero).toBe("2026-08-01");
+  });
+
   test("a closed day is never lowered, the open day is replaced", async () => {
     const write = (closed: number, open: number, at: string) =>
       saveDailySeries(

@@ -3,8 +3,8 @@
 // SQLite store behind the D1 surface. Requests the page makes are handed to
 // the Worker in process instead of over a socket; nothing in the page or the
 // API is replaced. Some tests shape transport only: one holds an answer back to
-// make it arrive late, one returns an HTTP error once to exercise Try again, and
-// the website map tests answer /audience with captured live responses.
+// make it arrive late, one returns HTTP errors to exercise Try again, and the
+// website map test answers /audience with captured live responses.
 
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -195,7 +195,9 @@ describe("dashboard page in a real DOM", () => {
   });
 
   test("a failed load offers Try again, which recovers without a stuck skeleton", async () => {
-    let failures = 1;
+    // Two failures: the boot's archive request, then the range's own request
+    // (the page retries once on its own when the archive did not load).
+    let failures = 2;
     const route: Route = async (request, env) => {
       if (new URL(request.url).pathname.endsWith("/timeseries") && failures > 0) {
         failures--;
@@ -220,19 +222,22 @@ describe("dashboard page in a real DOM", () => {
     expect(text(document, "series")).not.toContain("Could not load");
   });
 
-  // Website analytics map one completed UTC day. For a longer range the page
-  // loads the newest closed day inside it, so the website map works and says
-  // which day it shows. The two audience answers are captured live responses.
-  test("the website map works for a multi-day range by showing the newest closed day", async () => {
+  // The website map covers the selected range's completed days in one answer,
+  // with no separate day request. The answer is the captured live week, with the
+  // captured day's country rows standing in for the range's (the server now
+  // queries countries over the range; this checks the page draws what it gets).
+  test("the website map shows the selected range, labeled by its coverage", async () => {
+    const week = JSON.parse(JSON.stringify(audienceWeek.response));
+    week.country_breakdown_scope = "completed_days";
+    week.umami.countries = audienceDay.response.umami.countries;
+    week.umami.country_coverage = week.umami.coverage;
+    week.umami.country_visitors = week.umami.visitors;
     const requested: string[] = [];
     const route: Route = async (request, env) => {
       const url = new URL(request.url);
       if (!url.pathname.endsWith("/audience")) return direct(request, env);
-      const start = url.searchParams.get("start");
-      const end = url.searchParams.get("end");
-      requested.push(`${start}..${end}`);
-      const body = start === end ? audienceDay.response : audienceWeek.response;
-      return new Response(JSON.stringify(body), {
+      requested.push(`${url.searchParams.get("start")}..${url.searchParams.get("end")}`);
+      return new Response(JSON.stringify(week), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -248,191 +253,227 @@ describe("dashboard page in a real DOM", () => {
       () => sources().some((b) => b.textContent.includes("Website sessions") && !b.disabled),
       "the website source to enable",
     );
-    // One request for the range, one for its newest closed day (which is yesterday).
-    const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-    expect(requested).toContain(`${day}..${day}`);
-
+    // Each source says how many days its map covers: 7 for the edge, 2 for the
+    // website (analytics began Sep 28), so the map opens on requests.
     const website = sources().find((b) => b.textContent.includes("Website sessions"));
-    expect(website?.textContent).toContain("Newest closed day");
+    expect(website?.textContent).toContain("2 days");
+    expect(sources()[0].textContent).toContain("7 days");
+    expect(sources()[0].textContent).toContain("Requests");
     website?.click();
     await until(
-      () => (document.querySelector(".geography-period")?.textContent ?? "").includes("Sep 29"),
+      () => (document.querySelector(".geography-period")?.textContent ?? "").includes("Sep 28"),
       "the website map period",
     );
-    expect(document.querySelector(".scope-note")?.textContent).toContain(
-      "newest completed UTC day in these dates",
-    );
-    // The captured day: 778 anonymous sessions, the United States first.
     expect(text(document, "geography")).toContain("Anonymous unique sessions");
-    expect(text(document, "geography")).toContain("778");
+    expect(text(document, "geography")).toContain("789");
     expect(text(document, "geography")).toContain("United States");
+    // Only whole ranges (and their prior periods) are asked for, never a lone day.
+    expect(requested.every((r) => r.split("..")[0] !== r.split("..")[1])).toBe(true);
     expect(errors).toEqual([]);
   });
 
-  describe("the website map when its day cannot simply load", () => {
-    type AudienceFixture = typeof audienceDay.response;
-    const clone = (body: AudienceFixture): AudienceFixture => JSON.parse(JSON.stringify(body));
-    const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      });
-    const websiteButton = (document: Window["document"]) =>
+  test("the page opens on day 0, the first day a daily series reported", async () => {
+    const { document, errors } = await openPage(true);
+    await until(
+      () => (document.getElementById("range-summary")?.textContent ?? "").includes("Aug 1"),
+      "the day 0 range",
+    );
+    const day0 = document.querySelector('[data-range="day0"]') as unknown as {
+      disabled: boolean;
+      textContent: string;
+      getAttribute(name: string): string | null;
+    };
+    expect(day0.disabled).toBe(false);
+    expect(day0.getAttribute("aria-pressed")).toBe("true");
+    expect(day0.textContent).toContain("Aug 1");
+    await until(() => text(document, "data-timeline").includes("Day 0 is"), "the timeline");
+    expect(text(document, "data-timeline")).toContain("Data served");
+    expect(errors).toEqual([]);
+  });
+
+  test("boot asks for the archive once and draws day 0 from it", async () => {
+    let timeseriesRequests = 0;
+    const route: Route = async (request, env) => {
+      if (new URL(request.url).pathname.endsWith("/timeseries")) timeseriesRequests++;
+      return direct(request, env);
+    };
+    const { document, errors } = await openPage(true, route);
+    await until(
+      () => !busy(document, "series") && text(document, "series").includes("Data served"),
+      "the charts",
+    );
+    expect(timeseriesRequests).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("a range picked while the archive loads is kept", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = false;
+    const route: Route = async (request, env) => {
+      if (new URL(request.url).pathname.endsWith("/timeseries") && !asked) {
+        asked = true;
+        await held;
+      }
+      return direct(request, env);
+    };
+    const { window, document, errors } = await openPage(true, route);
+    await until(() => asked, "the archive request");
+    const seven = document.querySelector('[data-range="7"]') as unknown as {
+      click(): void;
+      getAttribute(n: string): string | null;
+    };
+    seven.click();
+    release();
+    await Bun.sleep(200);
+    await window.happyDOM.waitUntilComplete();
+    expect(seven.getAttribute("aria-pressed")).toBe("true");
+    expect(
       (
-        Array.from(document.querySelectorAll(".geography-source")) as unknown as {
-          textContent: string;
-          disabled: boolean;
-        }[]
-      ).find((b) => b.textContent.includes("Website sessions"));
-    const chip = (document: Window["document"]) =>
-      document.querySelector(".scope-note")?.textContent ?? "";
-
-    test("a failed day load says so and offers Try again, which recovers", async () => {
-      let failures = 1;
-      const route: Route = async (request, env) => {
-        const url = new URL(request.url);
-        if (!url.pathname.endsWith("/audience")) return direct(request, env);
-        const single = url.searchParams.get("start") === url.searchParams.get("end");
-        if (single && failures > 0) {
-          failures--;
-          return json({ error: "Service unavailable" }, 503);
+        document.querySelector('[data-range="day0"]') as unknown as {
+          getAttribute(n: string): string | null;
         }
-        return json(single ? audienceDay.response : audienceWeek.response);
-      };
-      const { document, errors } = await openPage(false, route);
-      await until(() => chip(document).includes("Could not load the website map"), "the failure");
-      // Not the permanent-limitation wording: this one is a failure.
-      expect(websiteButton(document)?.textContent).toContain("Could not load");
-      expect(websiteButton(document)?.textContent).not.toContain("Single day only");
-      expect(chip(document)).toContain("Try again");
+      ).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(errors).toEqual([]);
+  });
 
-      (document.querySelector(".scope-note .button") as unknown as { click(): void }).click();
-      await until(
-        () => (websiteButton(document)?.textContent ?? "").includes("Newest closed day"),
-        "the retry to load the day",
+  test("tabs show one group at a time and follow the address", async () => {
+    const { window, document, errors } = await openPage(false);
+    const active = () =>
+      Array.from(document.querySelectorAll("main > section.is-active-tab")).map(
+        (s) => (s as unknown as { id: string }).id,
       );
-      expect(websiteButton(document)?.disabled).toBe(false);
-      expect(errors).toEqual([]);
-    });
-
-    test("a day with no country data is labeled by its coverage, not as a map", async () => {
-      const partialDay = clone(audienceDay.response);
-      partialDay.umami.status = "partial";
-      partialDay.umami.country_coverage = null as never;
-      partialDay.umami.countries = [];
-      const route: Route = async (request, env) => {
-        const url = new URL(request.url);
-        if (!url.pathname.endsWith("/audience")) return direct(request, env);
-        const single = url.searchParams.get("start") === url.searchParams.get("end");
-        return json(single ? partialDay : audienceWeek.response);
+    // The page opens on Overview: the headline band and the trends.
+    expect(active()).toEqual(["overview", "trends"]);
+    const tabLink = (id: string) =>
+      document.querySelector(`.section-nav a[href="#${id}"]`) as unknown as {
+        click(): void;
+        getAttribute(n: string): string | null;
       };
-      const { document, errors } = await openPage(false, route);
-      await until(() => chip(document).includes("no country data"), "the no-data notice");
-      expect(websiteButton(document)?.textContent).toContain("Partial coverage");
-      expect(websiteButton(document)?.textContent).not.toContain("Newest closed day");
-      expect(websiteButton(document)?.disabled).toBe(true);
-      expect(errors).toEqual([]);
-    });
+    tabLink("reach").click();
+    expect(active()).toEqual(["reach"]);
+    expect(tabLink("reach").getAttribute("aria-current")).toBe("page");
+    expect(window.location.hash).toBe("#reach");
+    // An address naming the hours explorer's view opens the Catalog tab.
+    window.location.hash = "#hours=EEG:16";
+    await until(() => active()[0] === "datasets", "the catalog tab");
+    expect(document.body.dataset.tab).toBe("datasets");
+    expect(errors).toEqual([]);
+  });
 
-    const singleDayRequests = (requested: string[]) =>
-      requested.filter((r) => r.split("..")[0] === r.split("..")[1]);
-    const routeWith = (body: AudienceFixture, requested: string[]): Route => {
+  test("the date inputs cannot be set past today", async () => {
+    const { document } = await openPage(false);
+    const today = new Date().toISOString().slice(0, 10);
+    for (const id of ["range-start", "range-end"]) {
+      expect((document.getElementById(id) as unknown as { max: string }).max).toBe(today);
+    }
+  });
+
+  // The signal viewer tab: first-party use from website analytics, and the
+  // third-party embed loads as coming soon (still recorded, not yet drawn).
+  describe("the signal viewer tab", () => {
+    const viewerRoute = (eventMetrics: unknown, asked: string[]): Route => {
+      const week = JSON.parse(JSON.stringify(audienceWeek.response));
+      if (eventMetrics) week.umami.event_metrics = eventMetrics;
       return async (request, env) => {
         const url = new URL(request.url);
+        asked.push(url.pathname);
         if (!url.pathname.endsWith("/audience")) return direct(request, env);
-        requested.push(`${url.searchParams.get("start")}..${url.searchParams.get("end")}`);
-        const single = url.searchParams.get("start") === url.searchParams.get("end");
-        return json(single ? audienceDay.response : body);
+        return new Response(JSON.stringify(week), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       };
     };
 
-    test("no day request is made when website analytics are not configured", async () => {
-      const off = clone(audienceWeek.response);
-      off.umami.status = "unconfigured";
-      const requested: string[] = [];
-      const { document, errors } = await openPage(false, routeWith(off, requested));
-      await until(() => websiteButton(document) !== undefined, "the map toolbar");
-      await Bun.sleep(150);
-      expect(singleDayRequests(requested)).toEqual([]);
-      expect(errors).toEqual([]);
-    });
-
-    // A long range can fail its summary on its own (a query that times out)
-    // while the single day's map would load, so "unavailable" still gets one try.
-    test("a range whose summary is unavailable still tries the newest day", async () => {
-      const down = clone(audienceWeek.response);
-      down.umami.status = "unavailable";
-      const requested: string[] = [];
-      const { document, errors } = await openPage(false, routeWith(down, requested));
+    test("is the last tab, and shows embeds as coming soon without asking for them", async () => {
+      const html = renderDashboardPage();
+      const nav = html.slice(html.indexOf('<nav class="section-nav"'));
+      expect(nav.indexOf('href="#pipelines"')).toBeLessThan(nav.indexOf('href="#viewer"'));
+      const viewer = html.slice(html.indexOf('<section id="viewer"'), html.indexOf("</main>"));
+      expect(viewer).toContain("Embedded on other sites");
+      expect(viewer).toContain("Coming soon");
+      const asked: string[] = [];
+      const { document, errors } = await openPage(false, viewerRoute(null, asked));
       await until(
-        () => (websiteButton(document)?.textContent ?? "").includes("Newest closed day"),
-        "the newest day to load",
+        () => text(document, "viewer-first").includes("On nemar.org"),
+        "the first-party card",
       );
-      expect(singleDayRequests(requested)).toHaveLength(1);
+      expect(asked.some((p) => p.endsWith("/embeds"))).toBe(false);
       expect(errors).toEqual([]);
     });
 
-    // The day answer for a range that is no longer selected must not land on the
-    // map for the range that is. The first day request (for the default range) is
-    // held until a different range has loaded its own day; then it is released.
-    test("a late day answer for an earlier range does not replace the current range's day", async () => {
-      let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let heldDay = "";
-      const withDay = (day: string) => {
-        const body = clone(audienceDay.response);
-        for (const source of [body.umami, body.cloudflare]) {
-          (source as { coverage: unknown }).coverage = { start: day, end: day };
-          (source as { country_coverage: unknown }).country_coverage = { start: day, end: day };
-        }
-        return body;
-      };
-      const route: Route = async (request, env) => {
-        const url = new URL(request.url);
-        if (!url.pathname.endsWith("/audience")) return direct(request, env);
-        const start = url.searchParams.get("start") ?? "";
-        const single = start === url.searchParams.get("end");
-        if (single && !heldDay) {
-          heldDay = start;
-          await held;
-        }
-        return json(single ? withDay(start) : audienceWeek.response);
-      };
-      const { window, document, errors } = await openPage(false, route);
-      await until(() => heldDay !== "", "the default range's day request");
-
-      const older = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
-      const startInput = document.getElementById("range-start") as unknown as { value: string };
-      const endInput = document.getElementById("range-end") as unknown as {
-        value: string;
-        dispatchEvent(e: unknown): void;
-      };
-      startInput.value = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
-      endInput.value = older;
-      endInput.dispatchEvent(new window.Event("change"));
+    test("without verified event tracking it says unknown, never zero", async () => {
+      const { document, errors } = await openPage(false, viewerRoute(null, []));
       await until(
-        () => (websiteButton(document)?.textContent ?? "").includes("Newest closed day"),
-        "the newer range's day to load",
+        () => text(document, "viewer-first").includes("On nemar.org"),
+        "the first-party card",
       );
-
-      release();
-      await Bun.sleep(200);
-      await window.happyDOM.waitUntilComplete();
-      (websiteButton(document) as unknown as { click(): void }).click();
-      const label = (day: string) =>
-        new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-          timeZone: "UTC",
-        });
-      expect(chip(document)).toContain(label(older));
-      expect(chip(document)).not.toContain(label(heldDay));
-      expect(document.querySelector(".geography-period")?.textContent).toContain(label(older));
+      expect(text(document, "viewer-first")).toContain("unknown, not zero");
+      expect(text(document, "viewer-first")).not.toMatch(/Viewer opens\s*0/);
       expect(errors).toEqual([]);
     });
+
+    test("the Usage tab shows citation lookups and uploads in their own card", async () => {
+      const metrics = {
+        status: "available",
+        coverage: { start: "2026-09-29", end: "2026-09-29" },
+        metrics: [
+          { name: "citation_click", events: 31, visitors: 22 },
+          { name: "upload_started", events: 4, visitors: 3 },
+          { name: "upload_completed", events: 0, visitors: 0 },
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "audience").includes("Actions on nemar.org"), "the card");
+      const shown = text(document, "audience");
+      expect(shown).toContain("Citation lookups31");
+      expect(shown).toContain("Uploads started4");
+      // A measured zero is a zero; an event the source did not report is unknown.
+      expect(shown).toContain("Uploads completed0");
+      expect(shown).toMatch(/Viewer opens\s*Unknown/);
+      expect(errors).toEqual([]);
+    });
+
+    test("with event metrics it shows opens and interactions, and their sessions", async () => {
+      const metrics = {
+        status: "available",
+        coverage: { start: "2026-09-29", end: "2026-09-29" },
+        metrics: [
+          { name: "viewer_open", events: 412, visitors: 157 },
+          { name: "viewer_interaction", events: 2380, visitors: 96 },
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "viewer-first").includes("Viewer opens"), "the figures");
+      const shown = text(document, "viewer-first");
+      expect(shown).toContain("Viewer opens412");
+      expect(shown).toContain("Sessions that opened it157");
+      expect(shown).toContain("Interactions2,380");
+      expect(shown).toContain("Sessions that interacted96");
+      expect(errors).toEqual([]);
+    });
+  });
+
+  test("with no stored series the page opens on the last 30 days", async () => {
+    const { document, errors } = await openPage(false);
+    await until(
+      () =>
+        (
+          document.querySelector('[data-range="30"]') as unknown as {
+            getAttribute(n: string): string | null;
+          }
+        ).getAttribute("aria-pressed") === "true",
+      "the 30-day fallback",
+    );
+    const day0 = document.querySelector('[data-range="day0"]') as unknown as { disabled: boolean };
+    expect(day0.disabled).toBe(true);
+    expect(errors).toEqual([]);
   });
 });
 

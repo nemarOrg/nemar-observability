@@ -54,7 +54,10 @@ WEBSITE_BASE_URL = "https://nemar.org"
 # Range-aware audience source for the self-hosted NEMAR Umami website.
 UMAMI_BASE_URL = "https://analytics.nemar.org"
 UMAMI_WEBSITE_ID = "b4b5f61c-56b2-4b8c-9023-6a29ed3904ac"
-# UMAMI_EVENTS_COVERAGE_START = "YYYY-MM-DD" # set after production instrumentation is verified
+# First complete UTC day of website event tracking: the events shipped with the
+# consented tracking release (website #363, Sep 27) and Umami's data begins on
+# Sep 28, so Sep 29 is the first whole day. Enabled 2026-12-02 by the owner.
+UMAMI_EVENTS_COVERAGE_START = "2026-09-29"
 
 # Secrets (npx cfman wrangler --account sccn secret put <NAME> -c wrangler.toml):
 # - CF_ANALYTICS_TOKEN       (Bearer w/ Account Analytics Read; reads the AE SQL API)

@@ -1,7 +1,9 @@
 // Date-range arithmetic and period comparisons, with no DOM access, so the
 // tests can run this exact code.
 //
-// One range control drives every range-dependent figure. A comparison with the
+// One range control drives every range-dependent figure. Its widest preset is
+// "Since day 0": from the first day any daily source reported, which the page
+// learns from the stored series, through yesterday. A comparison with the
 // equal-length period before the range is shown only where both periods were
 // really measured: days missing from either side are left out of both, never
 // counted as zero.
@@ -31,7 +33,7 @@ function validRange(start, end) {
   return rangeDays(start, end) <= MAX_RANGE_DAYS;
 }
 function todayUtc() { return isoDay(new Date()); }
-const PRESET_DAYS = [7, 30, 90, 365];
+const PRESET_DAYS = [7, 30, 90];
 // Presets end yesterday (UTC), so every day they cover is complete.
 function rangeFor(days, today) { const end = shiftDay(today || todayUtc(), -1); return { start: shiftDay(end, 1 - days), end: end }; }
 function presetFor(start, end, today) {
@@ -41,14 +43,26 @@ function presetFor(start, end, today) {
   }
   return null;
 }
-// The day the website map shows for a range that is not one completed day: the
-// newest closed UTC day inside it (its last day, or yesterday when the range
-// reaches today), or null when the range holds no closed day. Website sessions
-// are never summed or differenced across days, so the map stays on one day.
-function geographyDayFor(start, end, today) {
-  const t = today || todayUtc();
-  const day = end < t ? end : shiftDay(t, -1);
-  return day >= start ? day : null;
+// Day 0: the first day any stored daily series covers, or null before one has.
+function dayZeroOf(payload) {
+  const starts = ((payload && payload.series) || []).map(function (s) { return s && s.coverage_start; }).filter(isValidDay).sort();
+  return starts.length ? starts[0] : null;
+}
+// From day 0 through yesterday, or null when there is no day 0 or it is today.
+function dayZeroRange(dayZero, today) {
+  const end = shiftDay(today || todayUtc(), -1);
+  return isValidDay(dayZero) && dayZero <= end ? { start: dayZero, end: end } : null;
+}
+function isDayZeroRange(start, end, dayZero, today) {
+  const r = dayZeroRange(dayZero, today);
+  return Boolean(r && r.start === start && r.end === end);
+}
+// Where a series' own chart and totals start: its first covered day when that
+// is inside the range, else the range start. Before it the source did not
+// exist, so those days are not drawn as gaps.
+function seriesStart(series, start, end) {
+  const first = series && series.coverage_start;
+  return isValidDay(first) && first > start && first <= end ? first : start;
 }
 // Said on every card whose range reaches today (UTC), which is not over yet.
 function inProgressNote(end, today) { return end >= (today || todayUtc()) ? "Today (UTC) is still in progress." : ""; }
