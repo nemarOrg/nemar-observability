@@ -90,9 +90,30 @@ interface AvailabilityRow {
   generated_at: string | null;
 }
 
-/** A table or column the release adds is missing: the figures are not yet available. */
-export function isSchemaNotYetThere(err: unknown): boolean {
-  return /no such (table|column)/i.test(err instanceof Error ? err.message : String(err));
+/**
+ * Does this error say a table or column the release adds is missing? Only the
+ * three release tables, or a column of `dataset_availability` (aliased `a.` in
+ * AVAILABILITY_SQL), qualify. Asked only of the statements that read them:
+ * a schema error anywhere else (a column of `datasets` or `publication_requests`)
+ * is drift in nemar-db, and must surface as a section error.
+ */
+export function isReleaseSchemaMissing(err: unknown): boolean {
+  return /no such (table: (openneuro_snapshot_times|openneuro_discovery_scans|dataset_availability)\b|column: a\.)/i.test(
+    err instanceof Error ? err.message : String(err),
+  );
+}
+
+/** A marker: the statement read a release table that is not there yet. */
+const NOT_YET = Symbol("not yet available");
+
+/** Read a release table; its absence is NOT_YET, every other error is thrown. */
+async function releaseRows<T>(db: D1Database, sql: string): Promise<T[] | typeof NOT_YET> {
+  try {
+    return rows(await db.prepare(sql).all<T>());
+  } catch (err) {
+    if (isReleaseSchemaMissing(err)) return NOT_YET;
+    throw err;
+  }
 }
 
 /** nemar-cli `parseSqliteUtc`: SQLite `datetime()` text or ISO 8601, read as UTC. */
@@ -162,24 +183,18 @@ export async function computeOpenNeuroMirror(db: D1Database, now: Date): Promise
   const nowMs = now.getTime();
   const windowStartMs = nowMs - PUBLISH_WINDOW_DAYS * DAY_MS;
 
-  let mirrors: MirrorRow[];
-  let snapshotRows: SnapshotRow[];
-  let scanRows: { scanned_at: string }[];
-  let availRows: AvailabilityRow[];
-  try {
-    const [m, s, sc, a] = await Promise.all([
-      db.prepare(MIRRORS_SQL).all<MirrorRow>(),
-      db.prepare(SNAPSHOTS_SQL).all<SnapshotRow>(),
-      db.prepare(SCANS_SQL).all<{ scanned_at: string }>(),
-      db.prepare(AVAILABILITY_SQL).all<AvailabilityRow>(),
-    ]);
-    mirrors = rows(m);
-    snapshotRows = rows(s);
-    scanRows = rows(sc);
-    availRows = rows(a);
-  } catch (err) {
-    if (isSchemaNotYetThere(err)) return { state: "not_yet_available" };
-    throw err;
+  // MIRRORS_SQL reads only tables that predate the release: any error there is thrown.
+  const [mirrors, snapshotRows, scanRows, availRows] = await Promise.all([
+    db
+      .prepare(MIRRORS_SQL)
+      .all<MirrorRow>()
+      .then((r) => rows(r)),
+    releaseRows<SnapshotRow>(db, SNAPSHOTS_SQL),
+    releaseRows<{ scanned_at: string }>(db, SCANS_SQL),
+    releaseRows<AvailabilityRow>(db, AVAILABILITY_SQL),
+  ]);
+  if (snapshotRows === NOT_YET || scanRows === NOT_YET || availRows === NOT_YET) {
+    return { state: "not_yet_available" };
   }
 
   const scans = scanRows

@@ -48,7 +48,7 @@ function mirrorTrend(days) {
   } else {
     wrap.appendChild(lineChart({
       points: days.map(function (d) { return { value: d.median_hours }; }),
-      unit: "count",
+      unit: "hours",
       height: 160,
       ariaLabel: "Median hours to publish per day, " + rangeText(days[0].date, days[days.length - 1].date) + " (UTC)",
       description: "A day with no timed first import is a gap, not zero.",
@@ -56,7 +56,7 @@ function mirrorTrend(days) {
       tooltip: function (i) {
         const d = days[i];
         return {
-          title: longDay(d.date) + " (UTC)",
+          title: longDay(d.date) + " (UTC)" + (i === 0 ? ", partial: the window starts during this day" : ""),
           value: d.median_hours === null ? "No timed first import" : "Median " + mirrorHours(d.median_hours),
           notes: [
             num(d.under_6h + d["6h_to_24h"]) + " within 24 hours",
@@ -78,7 +78,8 @@ function mirrorTrend(days) {
   const body = el("tbody");
   days.forEach(function (d) {
     const tr = el("tr");
-    tr.appendChild(scoped(el("th", null, shortDay(d.date)), "row"));
+    // The window is the last 30 days to the hour, as nemar-cli computes it, so its first day is partial.
+    tr.appendChild(scoped(el("th", null, shortDay(d.date) + (d === days[0] ? " (partial)" : "")), "row"));
     [d.under_6h, d["6h_to_24h"], d.over_24h, d.unknown, d.backlog].forEach(function (v) { tr.appendChild(el("td", "num", num(v))); });
     tr.appendChild(el("td", "num", mirrorHours(d.median_hours)));
     body.appendChild(tr);
@@ -124,7 +125,7 @@ function mirrorCard(section) {
   card.appendChild(times);
   card.appendChild(el("p", "fine", p.measured_since
     ? "Measured since " + formatDateTime(p.measured_since) + "."
-    : "No discovery scan has recorded snapshot times yet, so every first import so far counts as backlog."));
+    : "No discovery scan has recorded snapshot times yet, so first imports so far are backlog or unknown, and none is timed."));
   card.appendChild(mirrorTrend(p.daily));
   const a = p.availability;
   card.appendChild(el("h4", "mirror-heading", "Availability"));

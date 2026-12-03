@@ -251,18 +251,48 @@ describe("OpenNeuro mirror figures", () => {
     expect(SectionSchema.parse(section)).toEqual(section);
   });
 
-  test("a missing column of a release table is also not yet available", async () => {
-    const engine = nemarDb(NOW, false);
+  test("a missing column of dataset_availability is also not yet available", async () => {
+    const engine = nemarDb(NOW, true);
     engines.push(engine);
-    engine.run("CREATE TABLE openneuro_snapshot_times (source_id TEXT, tag TEXT)");
-    engine.run("CREATE TABLE openneuro_discovery_scans (scanned_at TEXT)");
-    engine.run("CREATE TABLE dataset_availability (dataset_id TEXT)");
+    engine.run("ALTER TABLE dataset_availability DROP COLUMN pct_bytes");
     expect(await computeOpenNeuroMirror(asD1(engine), new Date(NOW))).toEqual({
       state: "not_yet_available",
     });
   });
 
-  test("any other failure is an error, not a state", async () => {
+  // Only the release's own tables can be "not yet": everything else is a section error.
+  const rejects = async (change: (engine: Database) => void, message: RegExp) => {
+    const engine = nemarDb(NOW, true);
+    engines.push(engine);
+    change(engine);
+    await expect(computeOpenNeuroMirror(asD1(engine), new Date(NOW))).rejects.toThrow(message);
+  };
+
+  test("a real non-schema error in a release statement is an error, not a state", async () => {
+    await rejects((engine) => {
+      engine.run("DROP TABLE openneuro_discovery_scans");
+      // abs() of the smallest 64-bit integer is SQLite's own integer overflow, at read time.
+      engine.run(
+        "CREATE VIEW openneuro_discovery_scans AS SELECT abs(-9223372036854775807 - 1) AS scanned_at",
+      );
+    }, /integer overflow/);
+  });
+
+  test("a missing publication_requests.approved_at is an error, not a state", async () => {
+    await rejects(
+      (engine) => engine.run("ALTER TABLE publication_requests DROP COLUMN approved_at"),
+      /no such column: pr\.approved_at/,
+    );
+  });
+
+  test("a missing column of a snapshot table, not aliased a., is an error", async () => {
+    await rejects(
+      (engine) => engine.run("ALTER TABLE openneuro_snapshot_times DROP COLUMN first_seen_at"),
+      /no such column: first_seen_at/,
+    );
+  });
+
+  test("with no nemar-db tables at all, the section fails", async () => {
     const engine = new Database(":memory:");
     engines.push(engine);
     await expect(openNeuroMirrorSection(asD1(engine), iso(NOW))).rejects.toThrow(/no such table/);
@@ -368,12 +398,15 @@ afterEach(async () => {
   for (const w of windows.splice(0)) await w.happyDOM.close();
 });
 
-async function openPage(withRelease: boolean) {
+async function openPage(withRelease: boolean, prepare?: (engine: Database) => void) {
   const obs = new Database(":memory:");
   engines.push(obs);
   for (const migration of MIGRATIONS) obs.run(migration);
   // The snapshot is computed on the fly at the real time, so the cases are too.
-  const env = { OBS_DB: asD1(obs), NEMAR_DB: db(withRelease, Date.now()) } as unknown as Bindings;
+  const nemar = nemarDb(Date.now(), withRelease);
+  engines.push(nemar);
+  prepare?.(nemar);
+  const env = { OBS_DB: asD1(obs), NEMAR_DB: asD1(nemar) } as unknown as Bindings;
   const window = new Window({
     url: `${ORIGIN}/observability`,
     settings: { enableJavaScriptEvaluation: true } as never,
@@ -405,7 +438,8 @@ async function openPage(withRelease: boolean) {
       row.querySelector(".health-value strong")?.textContent ?? "",
     ]),
   );
-  return { text: card.textContent ?? "", rows, errors };
+  const firstDay = card.querySelector(".data-table tbody tr th")?.textContent ?? "";
+  return { text: card.textContent ?? "", rows, firstDay, errors };
 }
 
 describe("OpenNeuro mirror card", () => {
@@ -436,5 +470,21 @@ describe("OpenNeuro mirror card", () => {
       "Under 90 percent present": "1",
       "Availability unknown": "6",
     });
+  });
+
+  test("before any recorded scan, it says nothing is timed yet", async () => {
+    const { text, rows, errors } = await openPage(true, (engine) =>
+      engine.run("UPDATE openneuro_snapshot_times SET first_seen_at = NULL"),
+    );
+    expect(errors).toEqual([]);
+    expect(text).toContain(
+      "No discovery scan has recorded snapshot times yet, so first imports so far are backlog or unknown, and none is timed.",
+    );
+    expect(rows.Median).toBe("Unknown");
+  });
+
+  test("the window's first day is labeled partial in the table", async () => {
+    const { firstDay } = await openPage(true);
+    expect(firstDay).toMatch(/ \(partial\)$/);
   });
 });
