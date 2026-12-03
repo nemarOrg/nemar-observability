@@ -14,6 +14,7 @@ describe("snapshot section errors", () => {
       "archive",
       "zarr",
       "imports",
+      "openneuro_mirror",
       "publication",
       "users",
       // Pushed sections live in OBS_DB, also unbound here.

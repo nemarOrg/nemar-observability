@@ -255,6 +255,82 @@ export const ChannelHoursSchema = z
   });
 export type ChannelHours = z.infer<typeof ChannelHoursSchema>;
 
+/** Strict calendar date (not merely a parseable JS date), interpreted as UTC. */
+export const UtcDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, "Expected a valid YYYY-MM-DD UTC date");
+
+/**
+ * Time to publish and availability of NEMAR's OpenNeuro mirrors: the payload
+ * behind the "OpenNeuro mirror" card, computed hourly from nemar-db by
+ * `src/lib/openneuro-publish.ts`. Aggregates over the mirrors that are public
+ * now, so it names no dataset. Every figure that can be unknown is null, never
+ * 0, and the nested objects are strict for the same reason as `channel_hours`:
+ * an unknown key could be a dataset identifier.
+ *
+ * `not_yet_available` means nemar-db does not hold the tables these figures
+ * come from yet (they arrive with a nemar-cli release); it is a state, not an
+ * error and not zero.
+ */
+const hoursOrUnknown = z.number().finite().nonnegative().nullable();
+const count = countSchema.nonnegative();
+export const PublishBucketsSchema = z
+  .object({ under_6h: count, "6h_to_24h": count, over_24h: count, unknown: count })
+  .strict();
+export const OpenNeuroMirrorDaySchema = z
+  .object({
+    /** UTC day the first imports were published (approved). */
+    date: UtcDateSchema,
+    under_6h: count,
+    "6h_to_24h": count,
+    over_24h: count,
+    unknown: count,
+    /** Backlog first imports published that day: counted, never timed. */
+    backlog: count,
+    median_hours: hoursOrUnknown,
+  })
+  .strict();
+export const OpenNeuroMirrorSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("not_yet_available") }).strict(),
+  z
+    .object({
+      state: z.literal("available"),
+      window_days: z.number().int().positive(),
+      target_hours: z.number().positive(),
+      /** The first discovery scan that recorded snapshot times; null before any. */
+      measured_since: z.string().datetime().nullable(),
+      time_to_publish: z
+        .object({
+          buckets: PublishBucketsSchema,
+          median_hours: hoursOrUnknown,
+          p90_hours: hoursOrUnknown,
+          backlog_published: count,
+        })
+        .strict(),
+      /** One point per UTC day the window touches, oldest first. */
+      daily: z.array(OpenNeuroMirrorDaySchema).max(32),
+      availability: z
+        .object({
+          mirrors: count,
+          complete: count,
+          under_90_pct: count,
+          incomplete_90_pct_or_more: count,
+          unknown: count,
+          generated_at_age_hours: z
+            .object({ median: hoursOrUnknown, oldest: hoursOrUnknown })
+            .strict(),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
+export type OpenNeuroMirror = z.infer<typeof OpenNeuroMirrorSchema>;
+export type OpenNeuroMirrorDay = z.infer<typeof OpenNeuroMirrorDaySchema>;
+
 /**
  * A group of related metrics from one producer. `source` identifies the
  * producer ("nemar-cli", "access", or a pipeline id like "qa-pipeline").
@@ -283,17 +359,10 @@ export const SectionSchema = z.object({
    * ignores it and still renders the section's metrics.
    */
   channel_hours: ChannelHoursSchema.optional(),
+  /** Time to publish and availability of the OpenNeuro mirrors (built-in only). */
+  openneuro_mirror: OpenNeuroMirrorSchema.optional(),
 });
 export type Section = z.infer<typeof SectionSchema>;
-
-/** Strict calendar date (not merely a parseable JS date), interpreted as UTC. */
-export const UtcDateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-  }, "Expected a valid YYYY-MM-DD UTC date");
 
 export const DailySeriesSchema = z
   .object({
@@ -370,14 +439,16 @@ export const BUILTIN_SECTION_KEYS: ReadonlySet<string> = new Set([
   "access",
   "cf",
   "users",
+  "openneuro_mirror",
 ]);
 
 /**
  * Payload a pipeline POSTs to /api/sections/:key (push mode). Same as a Section
  * but `updated_at` is server-stamped, and `source`/`key` are taken from the
- * body (must match the :key path param).
+ * body (must match the :key path param). `openneuro_mirror` is computed by the
+ * cron alone, so a push carrying it has it dropped.
  */
-export const SectionIngestSchema = SectionSchema.omit({ updated_at: true })
+export const SectionIngestSchema = SectionSchema.omit({ updated_at: true, openneuro_mirror: true })
   .extend({ daily_series: z.array(DailySeriesSchema).max(16).optional() })
   .superRefine((section, ctx) => {
     const keys = new Set<string>();

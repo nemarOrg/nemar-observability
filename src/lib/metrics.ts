@@ -6,6 +6,7 @@ import type { Bindings } from "../types";
 import { computeAccessSection } from "./access";
 import { computeCfSection } from "./cf-section";
 import { NO_RETRY, type RetryPolicy, withD1Retry } from "./d1-retry";
+import { openNeuroMirrorSection } from "./openneuro-publish";
 import {
   type Metric,
   type MetricSnapshot,
@@ -659,6 +660,7 @@ export async function buildSnapshot(
     "archive",
     "zarr",
     "imports",
+    "openneuro_mirror",
     "publication",
     "access",
     "cf",
@@ -670,6 +672,7 @@ export async function buildSnapshot(
     guard("archive", () => archiveSection(db, now)),
     guard("zarr", () => zarrSection(db, now)),
     guard("imports", () => autoImportSection(db, now)),
+    guard("openneuro_mirror", () => openNeuroMirrorSection(db, now)),
     guard("publication", () => publicationSection(db, now)),
     guard("access", () => computeAccessSection(env, now)),
     computeCfSection(env, now),
