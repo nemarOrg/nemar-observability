@@ -14,6 +14,7 @@ import { CHARTS_JS } from "./charts";
 import { CORE_JS } from "./core";
 import { EXPLORER_JS } from "./explorer";
 import { FORMAT_JS } from "./format";
+import { MIRROR_JS } from "./mirror";
 import { MODALITY_JS } from "./modality";
 import { MODEL_JS } from "./model";
 import { OVERVIEW_JS } from "./overview";
@@ -67,6 +68,7 @@ export const CLIENT_JS = [
   MODALITY_JS,
   EXPLORER_JS,
   SNAPSHOT_JS,
+  MIRROR_JS,
   OVERVIEW_JS,
   BOOT_JS,
 ].join("\n");

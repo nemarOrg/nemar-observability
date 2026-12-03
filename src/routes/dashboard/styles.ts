@@ -571,6 +571,9 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 .health-breakdown { grid-column: 2 / -1; }
 .health-card .card-foot { margin-top: auto; }
 .health-card .health-rows { margin-bottom: var(--space-2); }
+.mirror-heading { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-sm); font-weight: 600; }
+.mirror-state { margin: var(--space-2) 0; font-weight: 600; }
+.mirror-trend { margin: var(--space-2) 0; }
 .card-link { color: var(--accent-text); font-size: var(--fs-sm); font-weight: 500; text-decoration: none; }
 .card-link:hover { text-decoration: underline; }
 

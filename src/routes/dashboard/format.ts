@@ -124,7 +124,7 @@ const SOURCE_LABELS = {
 };
 const SECTION_LABELS = {
   datasets: "Datasets", sizes: "Dataset sizes", archive: "Archives", zarr: "Zarr conversion",
-  imports: "OpenNeuro import", publication: "Publication", access: "Access", cf: "Edge traffic",
+  imports: "OpenNeuro import", openneuro_mirror: "OpenNeuro mirror", publication: "Publication", access: "Access", cf: "Edge traffic",
   users: "Users", egress: "Storage egress", recordings: "Recorded hours", pushed: "Pipeline sections"
 };
 function readableId(id) {

@@ -252,7 +252,8 @@ function renderHealth(sections) {
     stateMessage(root, "info", "No pipeline sections in this snapshot", "Their current state is unknown until a pipeline reports.");
     return;
   }
-  healthCards = sections.map(healthCard);
+  // The OpenNeuro mirror section has its own card (mirror.ts).
+  healthCards = sections.map(function (s) { return s.key === MIRROR_SECTION ? mirrorCard(s) : healthCard(s); });
   packCards(root, healthCards);
   // Packed again whenever the width changes, including from zero: the grid is
   // measured while its tab is hidden, so the first real pack is when it shows.
