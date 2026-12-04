@@ -399,7 +399,12 @@ afterEach(async () => {
   for (const w of windows.splice(0)) await w.happyDOM.close();
 });
 
-async function openPage(withRelease: boolean, prepare?: (engine: Database) => void) {
+async function openPage(
+  withRelease: boolean,
+  prepare?: (engine: Database) => void,
+  // Rewrites the snapshot the page reads, to reach a branch the database alone cannot.
+  rewrite?: (snapshot: { sections: { key: string; openneuro_mirror?: unknown }[] }) => void,
+) {
   const obs = new Database(":memory:");
   engines.push(obs);
   for (const migration of MIGRATIONS) obs.run(migration);
@@ -419,7 +424,13 @@ async function openPage(withRelease: boolean, prepare?: (engine: Database) => vo
   );
   (window as unknown as { fetch: unknown }).fetch = async (input: unknown) => {
     const response = await worker.fetch(new Request(new URL(String(input), ORIGIN).href), env, ctx);
-    return new window.Response(await response.text(), {
+    let body = await response.text();
+    if (rewrite && /\/api\/snapshot(\?|$)/.test(String(input))) {
+      const snapshot = JSON.parse(body);
+      rewrite(snapshot);
+      body = JSON.stringify(snapshot);
+    }
+    return new window.Response(body, {
       status: response.status,
       headers: { "content-type": response.headers.get("content-type") ?? "application/json" },
     });
@@ -487,6 +498,47 @@ describe("OpenNeuro mirror card", () => {
     expect(rows.Complete).toBe("Unknown");
     expect(text).toContain("0 of 9 measured");
     expect(text).not.toMatch(/\b0(\.0)?%/);
+  });
+
+  test("over a thousand mirrors it prints the website's strings: 99.5% and 1,005 of 1,105 measured", async () => {
+    const { text, rows, errors } = await openPage(true, (engine) => {
+      // 1,096 more public mirrors: 999 complete, 2 under 90 percent, 1 at 95 percent and 94 with no
+      // report, on top of the seeded 9 (1 complete, 1 under, 1 at 90 or more, 6 unknown).
+      const insert = engine.query(
+        "INSERT INTO datasets VALUES (?, 1, 'openneuro', ?, 'active', 'public', 0, NULL)",
+      );
+      const report = engine.query(
+        "INSERT INTO dataset_availability VALUES (?, '1.0.0', ?, ?, 1, 1, ?)",
+      );
+      const at = iso(Date.now() - H);
+      for (let i = 0; i < 1096; i++) {
+        const n = String(500000 + i);
+        insert.run(`on${n}`, `ds${n}`);
+        if (i < 999) report.run(`on${n}`, 1, 1, at);
+        else if (i < 1001) report.run(`on${n}`, 0, 0.5, at);
+        else if (i < 1002) report.run(`on${n}`, 0, 0.95, at);
+      }
+    });
+    expect(errors).toEqual([]);
+    expect(rows.Complete).toBe("99.5%");
+    expect(text).toContain("1,005 of 1,105 measured");
+  });
+
+  test("the generic fallback card says Unknown for a complete share with nothing measured", async () => {
+    const { text, rows, errors } = await openPage(
+      true,
+      (engine) => engine.run("DELETE FROM dataset_availability"),
+      (snapshot) => {
+        const mirror = snapshot.sections.find((s) => s.key === "openneuro_mirror");
+        if (!mirror) throw new Error("no mirror section in the snapshot");
+        // A payload this card cannot draw: the generic health card is drawn instead.
+        mirror.openneuro_mirror = undefined;
+      },
+    );
+    expect(errors).toEqual([]);
+    // The generic card, not the mirror card: no time-to-publish heading.
+    expect(text).not.toContain("Time to publish, last");
+    expect(rows.Complete).toBe("Unknown");
   });
 
   test("before any recorded scan, it says nothing is timed yet", async () => {
