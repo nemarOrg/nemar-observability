@@ -358,7 +358,8 @@ describe("OpenNeuro mirror figures", () => {
       "openneuro_mirror.unknown_time": [3, undefined],
       "openneuro_mirror.median_hours": [15, undefined],
       "openneuro_mirror.p90_hours": [39.6, undefined],
-      "openneuro_mirror.complete": [1, 9],
+      // Over the 3 measured mirrors, not the 9: the 6 unknown are neither complete nor not.
+      "openneuro_mirror.complete": [1, 3],
       "openneuro_mirror.under_90_pct": [1, undefined],
       "openneuro_mirror.availability_unknown": [6, undefined],
     });
@@ -465,11 +466,27 @@ describe("OpenNeuro mirror card", () => {
       "Time unknown": "3",
       "Backlog published": "1",
       "Public OpenNeuro mirrors": "9",
-      Complete: "1 of 9",
+      Complete: "33.3%",
       "90 percent or more present": "1",
       "Under 90 percent present": "1",
       "Availability unknown": "6",
     });
+  });
+
+  test("the complete share is over the measured mirrors, with that coverage beside it", async () => {
+    const { text, rows } = await openPage(true);
+    expect(rows.Complete).toBe("33.3%");
+    expect(text).toContain("3 of 9 measured");
+  });
+
+  test("with no mirror measured, complete is Unknown, never 0%", async () => {
+    const { text, rows, errors } = await openPage(true, (engine) =>
+      engine.run("DELETE FROM dataset_availability"),
+    );
+    expect(errors).toEqual([]);
+    expect(rows.Complete).toBe("Unknown");
+    expect(text).toContain("0 of 9 measured");
+    expect(text).not.toMatch(/\b0(\.0)?%/);
   });
 
   test("before any recorded scan, it says nothing is timed yet", async () => {

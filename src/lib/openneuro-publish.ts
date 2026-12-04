@@ -372,15 +372,19 @@ export async function openNeuroMirrorSection(db: D1Database, now: string): Promi
       }
     }
     const a = figures.availability;
+    // Complete over the mirrors whose availability was measured: an unknown mirror is neither
+    // complete nor incomplete, so it stays out of the total (nemar-cli ADR 0054), as on the
+    // website's status card. Without a measured mirror the total is 0, which reads as no share.
+    const measured = Math.max(0, a.mirrors - a.unknown);
     metrics.push(
       metric({
         key: "openneuro_mirror.complete",
         label: "Complete",
         value: a.complete,
-        total: a.mirrors,
+        total: measured,
         unit: "datasets",
         severity: "info",
-        hint: "Public mirrors whose files are all present on NEMAR",
+        hint: "Public mirrors whose files are all present on NEMAR, of those whose availability was measured",
       }),
       metric({
         key: "openneuro_mirror.under_90_pct",
