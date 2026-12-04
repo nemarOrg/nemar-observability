@@ -28,7 +28,7 @@ function mirrorPayload(section) {
   return p;
 }
 function mirrorHours(v) { return v === null ? "Unknown" : humanHours(v); }
-function mirrorRow(list, label, value, hint) {
+function mirrorRow(list, label, value, hint, note) {
   const row = el("li", "health-row");
   row.appendChild(stateMark("info"));
   const name = el("span", "health-label");
@@ -36,6 +36,7 @@ function mirrorRow(list, label, value, hint) {
   if (hint) name.appendChild(infoDisclosure("About " + label, hint));
   row.appendChild(name);
   const cell = el("span", "health-value");
+  if (note) cell.appendChild(el("span", "health-share", note));
   cell.appendChild(el("strong", null, value));
   row.appendChild(cell);
   list.appendChild(row);
@@ -131,7 +132,12 @@ function mirrorCard(section) {
   card.appendChild(el("h4", "mirror-heading", "Availability"));
   const avail = el("ul", "health-rows");
   if (mirrors) mirrorRow(avail, mirrors.label, num(mirrors.value), mirrors.hint);
-  mirrorRow(avail, "Complete", num(a.complete) + " of " + num(a.mirrors), "Every file the dataset declares is present on NEMAR.");
+  // A share of the measured mirrors, the same string nemar.org's status card prints; an unknown
+  // mirror is neither complete nor incomplete (nemar-cli ADR 0054), and none measured is Unknown.
+  const measured = Math.max(0, a.mirrors - a.unknown);
+  mirrorRow(avail, "Complete", measured ? partShare(a.complete, measured) : "Unknown",
+    "Every file the dataset declares is present on NEMAR, as a share of the mirrors whose availability was measured.",
+    num(measured) + " of " + num(a.mirrors) + " measured");
   mirrorRow(avail, "90 percent or more present", num(a.incomplete_90_pct_or_more));
   mirrorRow(avail, "Under 90 percent present", num(a.under_90_pct));
   mirrorRow(avail, "Availability unknown", num(a.unknown), "No availability report yet, or one that could not measure the bytes. Never counted as zero.");

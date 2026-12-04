@@ -219,7 +219,8 @@ function healthCard(section) {
     const value = el("span", "health-value");
     const p = pct(metric.value, metric.total);
     if (p != null) value.appendChild(el("span", "health-share", partShare(metric.value, metric.total) + " of " + unitFormatter(metric.unit)(metric.total)));
-    value.appendChild(el("strong", null, fmt(metric)));
+    // A part of an empty whole (nothing measured) is unknown, never a bare 0 (nemar-cli ADR 0054).
+    value.appendChild(el("strong", null, metric.total === 0 ? "Unknown" : fmt(metric)));
     row.appendChild(value);
     if (metric.breakdown && metric.breakdown.length) {
       const extra = el("div", "health-breakdown");
