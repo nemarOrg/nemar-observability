@@ -7,6 +7,9 @@ import {
   ChannelHoursSchema,
   MetricSchema,
   MetricSnapshotSchema,
+  OpenNeuroMirrorDaySchema,
+  OpenNeuroMirrorSchema,
+  PublishBucketsSchema,
   SCHEMA_VERSION,
   SectionIngestSchema,
   metric,
@@ -680,5 +683,62 @@ describe("channel_hours JSON Schema mirror", () => {
     expect(regex && "regex" in regex && regex.regex.source).toBe(
       mirror.channelHoursModality.properties.modality.pattern,
     );
+  });
+});
+
+describe("openneuro_mirror JSON Schema mirror", () => {
+  const defs = JSON.parse(
+    readFileSync(new URL("../src/lib/metric-snapshot.schema.json", import.meta.url), "utf8"),
+  ).$defs;
+  type Shape = Record<string, { isOptional(): boolean; isNullable(): boolean }>;
+  /** Resolve a JSON Schema node through one local $ref. */
+  const node = (n: { $ref?: string }) =>
+    n.$ref ? defs[n.$ref.replace("#/$defs/", "")] : (n as Record<string, unknown>);
+  /** Names, required names, and which fields may be null, on both sides. */
+  const same = (
+    shape: Shape,
+    json: { properties: Record<string, { $ref?: string }>; required: string[] },
+  ) => {
+    expect(Object.keys(json.properties).sort()).toEqual(Object.keys(shape).sort());
+    expect([...json.required].sort()).toEqual(
+      Object.entries(shape)
+        .filter(([, v]) => !v.isOptional())
+        .map(([k]) => k)
+        .sort(),
+    );
+    for (const [name, type] of Object.entries(shape)) {
+      const t = (node(json.properties[name] ?? {}) as { type?: string | string[] }).type;
+      const nullable = Array.isArray(t) && t.includes("null");
+      expect({ field: name, nullable }).toEqual({ field: name, nullable: type.isNullable() });
+    }
+  };
+  const [notYet, available] = OpenNeuroMirrorSchema.options;
+  const [jsonNotYet, jsonAvailable] = defs.openNeuroMirror.oneOf;
+
+  test("buckets and day shapes match the Zod schemas", () => {
+    same(PublishBucketsSchema.shape, defs.publishBuckets);
+    same(OpenNeuroMirrorDaySchema.shape, defs.openNeuroMirrorDay);
+  });
+
+  test("both states match, with their nested objects", () => {
+    expect(jsonNotYet.properties.state.const).toBe(notYet.shape.state.value);
+    expect(jsonAvailable.properties.state.const).toBe(available.shape.state.value);
+    same(notYet.shape, jsonNotYet);
+    same(available.shape, jsonAvailable);
+    const t = available.shape.time_to_publish.shape;
+    same(t, jsonAvailable.properties.time_to_publish);
+    const a = available.shape.availability.shape;
+    same(a, jsonAvailable.properties.availability);
+    same(
+      a.generated_at_age_hours.shape,
+      jsonAvailable.properties.availability.properties.generated_at_age_hours,
+    );
+    expect(jsonAvailable.properties.daily.maxItems).toBe(
+      available.shape.daily._def.maxLength?.value,
+    );
+  });
+
+  test("a section's openneuro_mirror refers to the mirror", () => {
+    expect(defs.section.properties.openneuro_mirror.$ref).toBe("#/$defs/openNeuroMirror");
   });
 });

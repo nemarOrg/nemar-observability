@@ -131,11 +131,70 @@
           "enum": ["tiles", "split"],
           "description": "Tile arrangement. 'split' pairs a wide distribution with a narrow companion list. Layout hint only; consumers may ignore it."
         },
-        "channel_hours": { "$ref": "#/$defs/channelHours" }
+        "channel_hours": { "$ref": "#/$defs/channelHours" },
+        "openneuro_mirror": { "$ref": "#/$defs/openNeuroMirror" }
       }
     },
+    "hoursOrUnknown": { "type": ["number", "null"], "minimum": 0, "description": "Hours; null when unknown, never 0." },
+    "count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "publishBuckets": {
+      "type": "object", "required": ["under_6h", "6h_to_24h", "over_24h", "unknown"], "additionalProperties": false,
+      "properties": {
+        "under_6h": { "$ref": "#/$defs/count" }, "6h_to_24h": { "$ref": "#/$defs/count" },
+        "over_24h": { "$ref": "#/$defs/count" }, "unknown": { "$ref": "#/$defs/count", "description": "Published, but when the clock started is not known. Never zero hours." }
+      }
+    },
+    "openNeuroMirrorDay": {
+      "type": "object", "required": ["date", "under_6h", "6h_to_24h", "over_24h", "unknown", "backlog", "median_hours"], "additionalProperties": false,
+      "properties": {
+        "date": { "$ref": "#/$defs/utcDate" },
+        "under_6h": { "$ref": "#/$defs/count" }, "6h_to_24h": { "$ref": "#/$defs/count" },
+        "over_24h": { "$ref": "#/$defs/count" }, "unknown": { "$ref": "#/$defs/count" },
+        "backlog": { "$ref": "#/$defs/count", "description": "Backlog first imports published that day: counted, never timed." },
+        "median_hours": { "$ref": "#/$defs/hoursOrUnknown" }
+      }
+    },
+    "openNeuroMirror": {
+      "description": "Built-in only (the cron computes it; a push carrying it has it dropped). Time to publish and availability of the OpenNeuro mirrors that are public now, aggregates only. state not_yet_available: nemar-db does not hold the tables yet (a state, never an error and never zero).",
+      "oneOf": [
+        { "type": "object", "required": ["state"], "additionalProperties": false, "properties": { "state": { "const": "not_yet_available" } } },
+        {
+          "type": "object",
+          "required": ["state", "window_days", "target_hours", "measured_since", "time_to_publish", "daily", "availability"],
+          "additionalProperties": false,
+          "properties": {
+            "state": { "const": "available" },
+            "window_days": { "type": "integer", "minimum": 1 },
+            "target_hours": { "type": "number", "exclusiveMinimum": 0 },
+            "measured_since": { "type": ["string", "null"], "format": "date-time" },
+            "time_to_publish": {
+              "type": "object", "required": ["buckets", "median_hours", "p90_hours", "backlog_published"], "additionalProperties": false,
+              "properties": {
+                "buckets": { "$ref": "#/$defs/publishBuckets" },
+                "median_hours": { "$ref": "#/$defs/hoursOrUnknown" },
+                "p90_hours": { "$ref": "#/$defs/hoursOrUnknown" },
+                "backlog_published": { "$ref": "#/$defs/count" }
+              }
+            },
+            "daily": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/openNeuroMirrorDay" }, "description": "One point per UTC day the window touches, oldest first." },
+            "availability": {
+              "type": "object", "required": ["mirrors", "complete", "under_90_pct", "incomplete_90_pct_or_more", "unknown", "generated_at_age_hours"], "additionalProperties": false,
+              "properties": {
+                "mirrors": { "$ref": "#/$defs/count" }, "complete": { "$ref": "#/$defs/count" },
+                "under_90_pct": { "$ref": "#/$defs/count" }, "incomplete_90_pct_or_more": { "$ref": "#/$defs/count" },
+                "unknown": { "$ref": "#/$defs/count" },
+                "generated_at_age_hours": {
+                  "type": "object", "required": ["median", "oldest"], "additionalProperties": false,
+                  "properties": { "median": { "$ref": "#/$defs/hoursOrUnknown" }, "oldest": { "$ref": "#/$defs/hoursOrUnknown" } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "sectionIngest": {
-      "description": "POST /api/sections/:key body: a section WITHOUT updated_at (server-stamped), no larger than 1 MB. `key` must equal the URL :key and must not be a built-in (datasets|archive|zarr|sync|publication|access|users). Optional daily_series are additive UTC count/byte observations, separate from headline metrics. Limits: 16 series and 5000 daily points per section; 3660 points per series.",
+      "description": "POST /api/sections/:key body: a section WITHOUT updated_at (server-stamped), no larger than 1 MB. `key` must equal the URL :key and must not be a built-in (datasets|archive|zarr|sync|publication|access|users|openneuro_mirror). Optional daily_series are additive UTC count/byte observations, separate from headline metrics. Limits: 16 series and 5000 daily points per section; 3660 points per series.",
       "type": "object",
       "required": ["key", "label", "source", "metrics"],
       "additionalProperties": false,
