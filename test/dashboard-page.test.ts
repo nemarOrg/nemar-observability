@@ -545,6 +545,15 @@ describe("dashboard page in a real DOM", () => {
         "Search and documentation",
         "AI search",
       ]);
+      // Each group heads its own tbody, so it labels a row group, not columns.
+      const groupHeads = Array.from(
+        document.querySelectorAll("#audience .data-table tr.group-row th"),
+      );
+      expect(groupHeads).toHaveLength(5);
+      for (const head of groupHeads) {
+        expect(head.getAttribute("scope")).toBe("rowgroup");
+        expect(head.getAttribute("colspan")).toBe("3");
+      }
       const row = (label: string) => rows.find((r) => r[0] === label);
       expect(row("Citation lookups")).toEqual(["Citation lookups", "31", "22"]);
       for (const label of [
@@ -561,6 +570,77 @@ describe("dashboard page in a real DOM", () => {
         expect(row(label)).toEqual([label, "Not yet tracked", "Not yet tracked"]);
       }
       expect(errors).toEqual([]);
+    });
+
+    // The same table drawn from the real /audience route, the Worker querying a
+    // local HTTP server that stands in for Umami (as in the audience tests).
+    // The page opens on the last 30 days, so what the added events show depends
+    // on where today falls against their first day, 2026-12-11.
+    test("the events table from the real audience route", async () => {
+      const umami = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname.endsWith("/daterange")) {
+            return Response.json({
+              startAt: Date.parse("2026-09-28T00:00:00Z"),
+              endAt: Date.now(),
+            });
+          }
+          if (url.pathname.endsWith("/events/stats")) {
+            return Response.json({ data: { events: 3, visitors: 2 } });
+          }
+          if (url.pathname.endsWith("/stats")) {
+            return Response.json({ visitors: 40, visits: 44, pageviews: 90 });
+          }
+          if (url.pathname.endsWith("/metrics")) return Response.json([]);
+          return new Response("not found", { status: 404 });
+        },
+      });
+      try {
+        // Requests still in flight when the test ends would fail against a
+        // stopped stand-in and redraw a closed page, so they are counted and
+        // waited for before the stand-in stops.
+        let inFlight = 0;
+        const route: Route = async (request, env) => {
+          inFlight++;
+          try {
+            return await worker.fetch(
+              request,
+              {
+                ...env,
+                UMAMI_BASE_URL: `http://localhost:${umami.port}`,
+                UMAMI_WEBSITE_ID: "site-1",
+                UMAMI_API_KEY: "key-1",
+                UMAMI_EVENTS_COVERAGE_START: "2026-09-29",
+              } as Bindings,
+              ctx,
+            );
+          } finally {
+            inFlight--;
+          }
+        };
+        const { document, errors } = await openPage(false, route);
+        await until(() => tableRows(document).length > 0, "the events table");
+        const start = (document.getElementById("range-start") as unknown as { value: string })
+          .value;
+        const end = (document.getElementById("range-end") as unknown as { value: string }).value;
+        const rows = tableRows(document);
+        expect(rows).toContainEqual(["Citation lookups", "3", "2"]);
+        const discover = rows.find((r) => r[0]?.startsWith("Discover searches"));
+        if (end < "2026-12-11") {
+          expect(discover).toEqual(["Discover searches", "Not yet tracked", "Not yet tracked"]);
+        } else if (start < "2026-12-11") {
+          expect(discover).toEqual(["Discover searches (since Dec 11)", "3", "2"]);
+        } else {
+          expect(discover).toEqual(["Discover searches", "3", "2"]);
+        }
+        await Bun.sleep(50);
+        await until(() => inFlight === 0, "the page's requests to finish");
+        expect(errors).toEqual([]);
+      } finally {
+        umami.stop(true);
+      }
     });
 
     test("an event added during the range is labeled by its first day", async () => {
