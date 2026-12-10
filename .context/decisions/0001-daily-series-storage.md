@@ -4,6 +4,8 @@
 
 **Date:** 2026-09-26
 
+**Amended:** 2026-12-10 (issue #130: section point limit 5,000 -> 6,400)
+
 **Owner:** NEMAR Observability maintainers
 
 ## Context
@@ -30,8 +32,8 @@ coverage. Ingest is bounded to a 1 MB body, 16 series, and 6,400 daily points
 per section push; a series can contain at most 3,660 points.
 (The section limit was 5,000 until issue #130 raised it to 6,400, 16 series of 400 days,
 so the `website` section's 15 series can be re-sent over about 13 months;
-6,400 points of about 40 bytes each stay far below the 1 MB body cap.) Persisted coverage
-is the union of observed source-window bounds, so
+6,400 points of about 40 bytes each stay far below the 1 MB body cap.)
+Persisted coverage is the union of observed source-window bounds, so
 an incremental or rolling-window push cannot hide older stored observations.
 The series endpoint remains public but returns aggregate data only;
 source API keys, identities, and dataset IDs never enter the page. Series are
