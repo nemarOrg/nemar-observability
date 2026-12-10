@@ -120,7 +120,7 @@ function eventsCard(report, period) {
   EVENT_GROUPS.forEach(function (group) {
     const body = el("tbody");
     const groupRow = el("tr", "group-row");
-    const groupCell = scoped(el("th", null, group.label), "colgroup");
+    const groupCell = scoped(el("th", null, group.label), "rowgroup");
     groupCell.setAttribute("colspan", "3");
     groupRow.appendChild(groupCell);
     body.appendChild(groupRow);
