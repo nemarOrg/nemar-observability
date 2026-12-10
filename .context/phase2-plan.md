@@ -15,7 +15,7 @@ credential-free dashboard and keep source measures separate.
 - Ingest credentials are a JSON map keyed by section (`OBS_INGEST_TOKENS_JSON`).
   The endpoint-wide legacy secret has no fallback. A token configured for one
   section cannot write another section.
-- Ingest bodies are capped at 1 MB, with at most 16 series and 5,000 points per
+- Ingest bodies are capped at 1 MB, with at most 16 series and 6,400 points per
   push (3,660 points per series) to bound D1 write work.
 - A section push may include daily series alongside its existing headline
   metrics. Series are additive counts or bytes in UTC; unique people and other

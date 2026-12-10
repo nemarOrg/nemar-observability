@@ -443,6 +443,13 @@ export const BUILTIN_SECTION_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Most daily points one section push may carry, across all its series: 16
+ * series of 400 days (the `website` section's page views and 14 Umami events
+ * re-sent over about 13 months fit with one series to spare).
+ */
+export const SECTION_DAILY_POINT_LIMIT = 6400;
+
+/**
  * Payload a pipeline POSTs to /api/sections/:key (push mode). Same as a Section
  * but `updated_at` is server-stamped, and `source`/`key` are taken from the
  * body (must match the :key path param). `openneuro_mirror` is computed by the
@@ -464,11 +471,11 @@ export const SectionIngestSchema = SectionSchema.omit({ updated_at: true, openne
       keys.add(series.key);
       pointCount += series.points.length;
     });
-    if (pointCount > 5000) {
+    if (pointCount > SECTION_DAILY_POINT_LIMIT) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["daily_series"],
-        message: "A section push cannot contain more than 5000 daily points",
+        message: `A section push cannot contain more than ${SECTION_DAILY_POINT_LIMIT} daily points`,
       });
     }
   });

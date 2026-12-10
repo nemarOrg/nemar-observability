@@ -194,7 +194,7 @@
       ]
     },
     "sectionIngest": {
-      "description": "POST /api/sections/:key body: a section WITHOUT updated_at (server-stamped), no larger than 1 MB. `key` must equal the URL :key and must not be a built-in (datasets|archive|zarr|sync|publication|access|users|openneuro_mirror). Optional daily_series are additive UTC count/byte observations, separate from headline metrics. Limits: 16 series and 5000 daily points per section; 3660 points per series.",
+      "description": "POST /api/sections/:key body: a section WITHOUT updated_at (server-stamped), no larger than 1 MB. `key` must equal the URL :key and must not be a built-in (datasets|archive|zarr|sync|publication|access|users|openneuro_mirror). Optional daily_series are additive UTC count/byte observations, separate from headline metrics. Limits: 16 series and 6400 daily points per section; 3660 points per series.",
       "type": "object",
       "required": ["key", "label", "source", "metrics"],
       "additionalProperties": false,

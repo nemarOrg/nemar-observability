@@ -172,6 +172,44 @@ describe("SectionIngestSchema (push mode)", () => {
       ).success,
     ).toBe(false);
   });
+
+  // The website section carries page views and 14 Umami events: 16 series of
+  // 400 days is the most one push may carry, and one point more is refused.
+  test("accepts 6400 daily points in one section push and refuses 6401", () => {
+    const days = (start: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        new Date(Date.parse(`${start}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10),
+      );
+    const series = (key: string, count: number) => {
+      const dates = days("2025-11-06", count);
+      return {
+        key,
+        label: key,
+        unit: "count",
+        aggregation: "sum",
+        timezone: "UTC",
+        coverage_start: dates[0],
+        coverage_end: dates[dates.length - 1],
+        points: dates.map((date) => ({ date, value: 1 })),
+      };
+    };
+    const push = (lastCount: number) => ({
+      key: "website",
+      label: "Website",
+      source: "umami",
+      metrics: [{ key: "x", label: "x", value: 1 }],
+      daily_series: [
+        ...Array.from({ length: 15 }, (_, i) => series(`event_${i}`, 400)),
+        series("pageviews", lastCount),
+      ],
+    });
+    expect(SectionIngestSchema.safeParse(push(400)).success).toBe(true);
+    const over = SectionIngestSchema.safeParse(push(401));
+    expect(over.success).toBe(false);
+    expect(over.success ? [] : over.error.issues.map((issue) => issue.message)).toEqual([
+      "A section push cannot contain more than 6400 daily points",
+    ]);
+  });
 });
 
 // breakdown_unit is consumed downstream by routes/ui.ts's
