@@ -16,14 +16,47 @@ export const UMAMI_EVENT_NAMES = [
   "viewer_interaction",
   "upload_started",
   "upload_completed",
+  "download_dialog_open",
+  "download_command_copy",
+  "compute_command_copy",
+  "discover_search",
+  "docs_open",
+  "ai_overview_shown",
+  "ai_follow_up",
+  "ai_mode_on",
+  "ai_mode_off",
 ] as const;
 
 export type UmamiEventName = (typeof UMAMI_EVENT_NAMES)[number];
+
+/**
+ * The first complete UTC day of an event added after `UMAMI_EVENTS_COVERAGE_START`
+ * was verified. Website 0.2.51 added these nine and reached production on
+ * 2026-12-10, so 2026-12-11 is their first whole day. Before it Umami answers
+ * zero for them, which would read as measured; they are reported as not covered.
+ */
+export const UMAMI_EVENT_FIRST_DAY: Partial<Record<UmamiEventName, string>> = {
+  download_dialog_open: "2026-12-11",
+  download_command_copy: "2026-12-11",
+  compute_command_copy: "2026-12-11",
+  discover_search: "2026-12-11",
+  docs_open: "2026-12-11",
+  ai_overview_shown: "2026-12-11",
+  ai_follow_up: "2026-12-11",
+  ai_mode_on: "2026-12-11",
+  ai_mode_off: "2026-12-11",
+};
 
 export interface UmamiEventMetric {
   name: UmamiEventName;
   events: number | null;
   visitors: number | null;
+  /**
+   * The days this event was measured over: the report's coverage, or later
+   * for an event that began later. Null when the event covers none of the
+   * range (not yet tracked), so its values are unknown, never zero.
+   */
+  coverage: AudienceCoverage | null;
 }
 
 export interface UmamiEventReport {
@@ -41,7 +74,12 @@ export function emptyUmamiEventReport(
   return {
     status,
     coverage,
-    metrics: UMAMI_EVENT_NAMES.map((name) => ({ name, events: null, visitors: null })),
+    metrics: UMAMI_EVENT_NAMES.map((name) => ({
+      name,
+      events: null,
+      visitors: null,
+      coverage: null,
+    })),
     note,
   };
 }

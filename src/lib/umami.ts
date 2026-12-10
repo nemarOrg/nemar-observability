@@ -3,6 +3,7 @@ import {
   type AudienceCoverage,
   type AudienceSourceStatus,
   type CountryRow,
+  UMAMI_EVENT_FIRST_DAY,
   UMAMI_EVENT_NAMES,
   type UmamiEventReport,
   emptyUmamiEventReport,
@@ -185,38 +186,61 @@ async function fetchEventReport(
 
   const coverage = { start: isoDateAt(startAt), end: isoDateAt(endAt) };
   const clipped = startAt > requestedStartAt || endAt < requestedEndAt;
-  const params = { startAt: String(startAt), endAt: String(endAt) };
+  // An event added after the verified start is measured from its own first day:
+  // before it Umami answers zero, which is not a measurement, so it is not asked.
+  // Each metric carries its own coverage; the report's status and coverage
+  // describe the range itself, so a later event does not mark the others partial.
+  const windows = UMAMI_EVENT_NAMES.map((name) => {
+    const firstDay = UMAMI_EVENT_FIRST_DAY[name];
+    const eventStartAt = firstDay ? Math.max(startAt, dateAtUtcMidnight(firstDay)) : startAt;
+    return { name, startAt: eventStartAt, covered: eventStartAt <= endAt };
+  });
   const results = await Promise.allSettled(
-    UMAMI_EVENT_NAMES.map(async (name) => {
+    windows.map(async (window) => {
+      if (!window.covered) return { stats: null };
       const response = await fetchJson(
-        endpoint(base, `${websitePath}/events/stats`, { ...params, event: name }),
+        endpoint(base, `${websitePath}/events/stats`, {
+          startAt: String(window.startAt),
+          endAt: String(endAt),
+          event: window.name,
+        }),
         apiKey,
       );
-      return { name, stats: parseEventStats(response) };
+      return { stats: parseEventStats(response) };
     }),
   );
 
+  let queried = 0;
   let successful = 0;
+  let laterStart = false;
   const metrics = results.map((result, index) => {
-    const name = UMAMI_EVENT_NAMES[index];
+    const { name, startAt: eventStartAt, covered } = windows[index];
+    if (!covered) {
+      laterStart = true;
+      return { name, events: null, visitors: null, coverage: null };
+    }
+    queried++;
+    if (eventStartAt > startAt) laterStart = true;
+    const eventCoverage = { start: isoDateAt(eventStartAt), end: coverage.end };
     if (result.status === "rejected" || !result.value.stats) {
       console.error(`[audience] Umami event request failed or was invalid: ${name}`);
-      return { name, events: null, visitors: null };
+      return { name, events: null, visitors: null, coverage: eventCoverage };
     }
     successful++;
-    return { name, ...result.value.stats };
+    return { name, ...result.value.stats, coverage: eventCoverage };
   });
   const status: AudienceSourceStatus =
-    successful === 0
-      ? "unavailable"
-      : clipped || successful < UMAMI_EVENT_NAMES.length
-        ? "partial"
-        : "available";
+    successful === 0 ? "unavailable" : clipped || successful < queried ? "partial" : "available";
   const notes: string[] = [
     "Event-associated visitors are distinct anonymous website sessions, not identified people.",
   ];
   if (clipped) notes.push("Event values cover only the verified portion of the selected range.");
-  if (successful < UMAMI_EVENT_NAMES.length) notes.push("Some event metrics are unavailable.");
+  if (laterStart) {
+    notes.push(
+      "Events added later cover only the days since they were added; one not yet tracked in this range is unknown, not zero.",
+    );
+  }
+  if (successful < queried) notes.push("Some event metrics are unavailable.");
   return { status, coverage, metrics, note: notes.join(" ") };
 }
 
