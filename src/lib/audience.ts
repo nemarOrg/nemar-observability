@@ -32,8 +32,15 @@ export type UmamiEventName = (typeof UMAMI_EVENT_NAMES)[number];
 /**
  * The first complete UTC day of an event added after `UMAMI_EVENTS_COVERAGE_START`
  * was verified. Website 0.2.51 added these nine and reached production on
- * 2026-12-10, so 2026-12-11 is their first whole day. Before it Umami answers
- * zero for them, which would read as measured; they are reported as not covered.
+ * 2026-12-10, so 2026-12-11 is their expected first whole day. Before it Umami
+ * answers zero for them, which would read as measured; they are reported as not
+ * covered.
+ *
+ * Unlike `UMAMI_EVENTS_COVERAGE_START`, this date was set ahead of verification.
+ * After 2026-12-12, confirm in Umami that each of the nine has non-zero counts on
+ * 2026-12-11, and move an event's date to its first verified whole day if not.
+ * The nemar-umami pusher (`push/push-section.sh`) carries the same 2026-12-11 as
+ * the coverage start of these series: a second copy to keep in step.
  */
 export const UMAMI_EVENT_FIRST_DAY: Partial<Record<UmamiEventName, string>> = {
   download_dialog_open: "2026-12-11",
