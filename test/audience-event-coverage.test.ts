@@ -112,6 +112,25 @@ describe("events added in website 0.2.51 are measured from 2026-12-11", () => {
     }
   });
 
+  // A first day that is not a real ISO day would parse to NaN and silently
+  // drop the clamp; one before the verified start would claim coverage the
+  // production configuration never verified.
+  test("every first day is a real ISO day on or after the production coverage start", async () => {
+    const config = Bun.TOML.parse(
+      await Bun.file(new URL("../wrangler.toml", import.meta.url)).text(),
+    ) as { vars: Record<string, string> };
+    const verifiedStart = config.vars.UMAMI_EVENTS_COVERAGE_START;
+    expect(verifiedStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const days = Object.values(UMAMI_EVENT_FIRST_DAY);
+    expect(days.length).toBeGreaterThan(0);
+    for (const day of days) {
+      const at = Date.parse(`${day}T00:00:00.000Z`);
+      expect(Number.isNaN(at)).toBe(false);
+      expect(new Date(at).toISOString().slice(0, 10)).toBe(day as string);
+      expect((day as string) >= verifiedStart).toBe(true);
+    }
+  });
+
   test("a range before Dec 11: the added events are not asked for and are unknown, not zero", async () => {
     const report = await events("2026-12-01", "2026-12-07");
     expect(eventQueries.map((q) => q.event).sort()).toEqual([...ORIGINAL].sort());
