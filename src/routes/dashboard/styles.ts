@@ -324,6 +324,9 @@ main > section { scroll-margin-top: calc(var(--topbar-h) + 16px); padding-top: v
 .data-table tbody th { color: var(--text); }
 .data-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .data-table td { color: var(--text-2); }
+.data-table tbody:not(:last-child) tr:last-child th, .data-table tbody:not(:last-child) tr:last-child td { border-bottom: 1px solid var(--border); }
+.data-table .group-row th { background: var(--surface-2); color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; }
+.data-table td.is-muted { color: var(--text-3); }
 
 /* ---------- loading, empty and error states ---------- */
 .skeleton { background: linear-gradient(90deg, var(--skeleton) 0%, var(--skeleton-shine) 50%, var(--skeleton) 100%); background-size: 200% 100%; animation: shimmer 1.6s ease-in-out infinite; border-radius: var(--radius-sm); }
