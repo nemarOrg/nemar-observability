@@ -32,7 +32,11 @@ afterEach(async () => {
 
 // An observability store as a fresh deploy has it: migrated, nothing else.
 // With seed, it also holds the captured live egress series.
-async function store(seed: boolean, throughDay?: string) {
+async function store(
+  seed: boolean,
+  throughDay?: string,
+  prepare?: (db: D1Database) => Promise<void>,
+) {
   const engine = new Database(":memory:");
   for (const migration of MIGRATIONS) engine.run(migration);
   const db = asD1(engine);
@@ -86,14 +90,20 @@ async function store(seed: boolean, throughDay?: string) {
       s.updated_at,
     );
   }
+  if (prepare) await prepare(db);
   return { engine, db };
 }
 
 type Route = (request: Request, env: Bindings) => Promise<Response>;
 const direct: Route = (request, env) => worker.fetch(request, env, ctx);
 
-async function openPage(seed: boolean, route: Route = direct, throughDay?: string) {
-  const { engine, db } = await store(seed, throughDay);
+async function openPage(
+  seed: boolean,
+  route: Route = direct,
+  throughDay?: string,
+  prepare?: (db: D1Database) => Promise<void>,
+) {
+  const { engine, db } = await store(seed, throughDay, prepare);
   // No NEMAR_DB and no analytics tokens: catalog sections fail for real and
   // the network edge and website analytics report themselves unconfigured.
   const env = { OBS_DB: db } as unknown as Bindings;
@@ -291,6 +301,57 @@ describe("dashboard page in a real DOM", () => {
     expect(errors).toEqual([]);
   });
 
+  // The Umami pusher sends page views and one series per event (event_<name>)
+  // in the website section; the store lists them by key, so an event added
+  // later (ai_follow_up) comes before page views and the older events.
+  test("website event series are labeled, ordered, and dated by the earliest", async () => {
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const series = (key: string, label: string, from: number) => ({
+      key,
+      label,
+      unit: "count" as const,
+      aggregation: "sum" as const,
+      timezone: "UTC" as const,
+      coverage_start: day(from),
+      coverage_end: day(-1),
+      freshness_after_hours: 36,
+      points: [
+        { date: day(from), value: 5 },
+        { date: day(-1), value: 7 },
+      ],
+    });
+    const { document, errors } = await openPage(false, direct, undefined, (db) =>
+      saveDailySeries(
+        db,
+        "website",
+        "umami",
+        [
+          series("event_ai_follow_up", "ai follow up", -5),
+          series("event_citation_click", "citation click", -20),
+          series("pageviews", "Umami pageviews", -20),
+        ],
+        new Date().toISOString(),
+      ),
+    );
+    await until(() => document.querySelectorAll("#series .measure-title").length === 3, "charts");
+    const titles = Array.from(document.querySelectorAll("#series .measure-title")).map(
+      (h) => h.textContent,
+    );
+    expect(titles).toEqual(["Page views", "Citation lookups", "AI follow-ups"]);
+    await until(() => text(document, "data-timeline").includes("Day 0 is"), "the timeline");
+    const marks = Array.from(document.querySelectorAll("#data-timeline .timeline-mark")).map(
+      (m) => [
+        m.querySelector(".timeline-label")?.textContent,
+        m.querySelector(".timeline-date")?.textContent,
+      ],
+    );
+    const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+    const first = new Date(`${day(-20)}T00:00:00Z`);
+    expect(marks[0]).toEqual(["Website", `${months[first.getUTCMonth()]} ${first.getUTCDate()}`]);
+    expect(errors).toEqual([]);
+  });
+
   test("boot asks for the archive once and draws day 0 from it", async () => {
     let timeseriesRequests = 0;
     const route: Route = async (request, env) => {
@@ -436,6 +497,169 @@ describe("dashboard page in a real DOM", () => {
       // A measured zero is a zero; an event the source did not report is unknown.
       expect(shown).toContain("Uploads completed0");
       expect(shown).toMatch(/Viewer opens\s*Unknown/);
+      expect(errors).toEqual([]);
+    });
+
+    // The events website 0.2.51 added are tracked from Dec 11: over a range
+    // before it they are not yet tracked, never zero, and over a range across
+    // it they are labeled by their own first day.
+    const added = (coverage: { start: string; end: string } | null) =>
+      [
+        "download_dialog_open",
+        "download_command_copy",
+        "compute_command_copy",
+        "discover_search",
+        "docs_open",
+        "ai_overview_shown",
+        "ai_follow_up",
+        "ai_mode_on",
+        "ai_mode_off",
+      ].map((name) =>
+        coverage
+          ? { name, events: 3, visitors: 2, coverage }
+          : { name, events: null, visitors: null, coverage: null },
+      );
+    const tableRows = (doc: Window["document"]) =>
+      Array.from(doc.querySelectorAll("#audience .data-table tbody tr")).map((row) =>
+        Array.from(row.children).map((cell) => cell.textContent),
+      );
+
+    test("the events table groups every event and says which are not yet tracked", async () => {
+      const covered = { start: "2026-12-01", end: "2026-12-07" };
+      const metrics = {
+        status: "available",
+        coverage: covered,
+        metrics: [
+          { name: "citation_click", events: 31, visitors: 22, coverage: covered },
+          ...added(null),
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "audience").includes("Actions on nemar.org"), "the card");
+      const rows = tableRows(document);
+      expect(rows.filter((r) => r.length === 1).map((r) => r[0])).toEqual([
+        "Citations and uploads",
+        "Signal viewer",
+        "Downloads and compute",
+        "Search and documentation",
+        "AI search",
+      ]);
+      // Each group heads its own tbody, so it labels a row group, not columns.
+      const groupHeads = Array.from(
+        document.querySelectorAll("#audience .data-table tr.group-row th"),
+      );
+      expect(groupHeads).toHaveLength(5);
+      for (const head of groupHeads) {
+        expect(head.getAttribute("scope")).toBe("rowgroup");
+        expect(head.getAttribute("colspan")).toBe("3");
+      }
+      const row = (label: string) => rows.find((r) => r[0] === label);
+      expect(row("Citation lookups")).toEqual(["Citation lookups", "31", "22"]);
+      for (const label of [
+        "Download dialog opens",
+        "Download command copies",
+        "Compute command copies",
+        "Discover searches",
+        "Docs links opened",
+        "AI overviews shown",
+        "AI follow-ups",
+        "AI Mode turned on",
+        "AI Mode turned off",
+      ]) {
+        expect(row(label)).toEqual([label, "Not yet tracked", "Not yet tracked"]);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    // The same table drawn from the real /audience route, the Worker querying a
+    // local HTTP server that stands in for Umami (as in the audience tests).
+    // The page opens on the last 30 days, so what the added events show depends
+    // on where today falls against their first day, 2026-12-11.
+    test("the events table from the real audience route", async () => {
+      const umami = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname.endsWith("/daterange")) {
+            return Response.json({
+              startAt: Date.parse("2026-09-28T00:00:00Z"),
+              endAt: Date.now(),
+            });
+          }
+          if (url.pathname.endsWith("/events/stats")) {
+            return Response.json({ data: { events: 3, visitors: 2 } });
+          }
+          if (url.pathname.endsWith("/stats")) {
+            return Response.json({ visitors: 40, visits: 44, pageviews: 90 });
+          }
+          if (url.pathname.endsWith("/metrics")) return Response.json([]);
+          return new Response("not found", { status: 404 });
+        },
+      });
+      try {
+        // Requests still in flight when the test ends would fail against a
+        // stopped stand-in and redraw a closed page, so they are counted and
+        // waited for before the stand-in stops.
+        let inFlight = 0;
+        const route: Route = async (request, env) => {
+          inFlight++;
+          try {
+            return await worker.fetch(
+              request,
+              {
+                ...env,
+                UMAMI_BASE_URL: `http://localhost:${umami.port}`,
+                UMAMI_WEBSITE_ID: "site-1",
+                UMAMI_API_KEY: "key-1",
+                UMAMI_EVENTS_COVERAGE_START: "2026-09-29",
+              } as Bindings,
+              ctx,
+            );
+          } finally {
+            inFlight--;
+          }
+        };
+        const { document, errors } = await openPage(false, route);
+        await until(() => tableRows(document).length > 0, "the events table");
+        const start = (document.getElementById("range-start") as unknown as { value: string })
+          .value;
+        const end = (document.getElementById("range-end") as unknown as { value: string }).value;
+        const rows = tableRows(document);
+        expect(rows).toContainEqual(["Citation lookups", "3", "2"]);
+        const discover = rows.find((r) => r[0]?.startsWith("Discover searches"));
+        if (end < "2026-12-11") {
+          expect(discover).toEqual(["Discover searches", "Not yet tracked", "Not yet tracked"]);
+        } else if (start < "2026-12-11") {
+          expect(discover).toEqual(["Discover searches (since Dec 11)", "3", "2"]);
+        } else {
+          expect(discover).toEqual(["Discover searches", "3", "2"]);
+        }
+        await Bun.sleep(50);
+        await until(() => inFlight === 0, "the page's requests to finish");
+        expect(errors).toEqual([]);
+      } finally {
+        umami.stop(true);
+      }
+    });
+
+    test("an event added during the range is labeled by its first day", async () => {
+      const covered = { start: "2026-12-08", end: "2026-12-14" };
+      const metrics = {
+        status: "available",
+        coverage: covered,
+        metrics: [
+          { name: "citation_click", events: 31, visitors: 22, coverage: covered },
+          ...added({ start: "2026-12-11", end: "2026-12-14" }),
+        ],
+        note: "",
+      };
+      const { document, errors } = await openPage(false, viewerRoute(metrics, []));
+      await until(() => text(document, "audience").includes("Actions on nemar.org"), "the card");
+      const rows = tableRows(document);
+      expect(rows).toContainEqual(["Citation lookups", "31", "22"]);
+      expect(rows).toContainEqual(["Discover searches (since Dec 11)", "3", "2"]);
+      expect(rows).toContainEqual(["AI Mode turned off (since Dec 11)", "3", "2"]);
       expect(errors).toEqual([]);
     });
 

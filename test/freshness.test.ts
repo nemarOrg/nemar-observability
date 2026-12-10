@@ -8,6 +8,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import worker from "../src/index";
 import {
+  EXPECTED_SERIES,
   expectedLatestDay,
   loadPushedProblems,
   loadSeriesBehind,
@@ -261,6 +262,15 @@ describe("loadSeriesBehind", () => {
   test("a website event series that is behind is not judged", async () => {
     seedExpectedSeries("2026-09-29");
     seedSeries("2026-09-10", "event_citation_click", "website", WEBSITE_SERIES);
+    expect(await loadSeriesBehind(asD1(engine), NOW, true)).toEqual([]);
+  });
+
+  // The nine events of website 0.2.51 are pushed the same way: absent or
+  // behind, they are never expected.
+  test("the website 0.2.51 event series are not expected either", async () => {
+    expect(EXPECTED_SERIES.filter((s) => s.key.startsWith("event_"))).toEqual([]);
+    seedExpectedSeries("2026-09-29");
+    seedSeries("2026-09-10", "event_ai_mode_off", "website", WEBSITE_SERIES);
     expect(await loadSeriesBehind(asD1(engine), NOW, true)).toEqual([]);
   });
 });

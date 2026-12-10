@@ -54,15 +54,38 @@ function audienceSourceCard(title, source, definitions, metrics, period) {
 // What visitors did on nemar.org, from website analytics events: a card of its
 // own beside the website totals. Viewer opens and interactions are on the
 // Signal viewer tab; the table under the card holds every event with its
-// sessions. A count the source did not measure is "Unknown", never zero.
+// sessions, grouped by what the visitor was doing. A count the source did not
+// measure is "Unknown", and an event not yet tracked over the range says so;
+// neither is ever zero.
+const EVENT_GROUPS = [
+  { label: "Citations and uploads", events: ["citation_click", "upload_started", "upload_completed"] },
+  { label: "Signal viewer", events: ["viewer_open", "viewer_interaction"] },
+  { label: "Downloads and compute", events: ["download_dialog_open", "download_command_copy", "compute_command_copy"] },
+  { label: "Search and documentation", events: ["discover_search", "docs_open"] },
+  { label: "AI search", events: ["ai_overview_shown", "ai_follow_up", "ai_mode_on", "ai_mode_off"] }
+];
 const EVENT_LABELS = {
   citation_click: "Citation lookups",
+  upload_started: "Uploads started",
+  upload_completed: "Uploads completed",
   viewer_open: "Viewer opens",
   viewer_interaction: "Viewer interactions",
-  upload_started: "Uploads started",
-  upload_completed: "Uploads completed"
+  download_dialog_open: "Download dialog opens",
+  download_command_copy: "Download command copies",
+  compute_command_copy: "Compute command copies",
+  discover_search: "Discover searches",
+  docs_open: "Docs links opened",
+  ai_overview_shown: "AI overviews shown",
+  ai_follow_up: "AI follow-ups",
+  ai_mode_on: "AI Mode turned on",
+  ai_mode_off: "AI Mode turned off"
 };
 const EVENT_CARD = ["citation_click", "upload_started", "upload_completed"];
+// The website daily series of one event is keyed event_<name>.
+function eventSeriesName(series) {
+  const match = /^event_(.+)$/.exec(String(series.key || ""));
+  return match && Object.prototype.hasOwnProperty.call(EVENT_LABELS, match[1]) ? match[1] : null;
+}
 function eventsCard(report, period) {
   const status = report && typeof report.status === "string" ? report.status : "unavailable";
   const rows = Array.isArray(report && report.metrics) ? report.metrics : [];
@@ -73,7 +96,7 @@ function eventsCard(report, period) {
   const titles = el("div", "card-titles");
   const titleRow = el("div", "title-row");
   titleRow.appendChild(el("h4", "card-title", "Actions on nemar.org"));
-  titleRow.appendChild(infoDisclosure("About actions on nemar.org", "Counted by website analytics when a visitor looks up a dataset's citations or starts or finishes an upload, recorded unless the visitor has opted out, so they undercount. Downloads are counted by NEMAR's servers instead (see Archive links issued below)."));
+  titleRow.appendChild(infoDisclosure("About actions on nemar.org", "Counted by website analytics when a visitor looks up a dataset's citations or starts or finishes an upload, recorded unless the visitor has opted out, so they undercount. The table below also lists viewer, download and compute command, search, documentation and AI search actions. Downloads themselves are counted by NEMAR's servers instead (see Archive links issued below)."));
   titles.appendChild(titleRow);
   heading.appendChild(titles);
   const covered = report && report.coverage;
@@ -94,16 +117,33 @@ function eventsCard(report, period) {
     headRow.appendChild(scoped(el("th", i ? "num" : null, label), "col"));
   });
   const thead = el("thead"); thead.appendChild(headRow); table.appendChild(thead);
-  const body = el("tbody");
-  Object.keys(EVENT_LABELS).forEach(function (name) {
-    const metric = byName[name];
-    const row = el("tr");
-    row.appendChild(scoped(el("th", null, EVENT_LABELS[name]), "row"));
-    row.appendChild(el("td", "num", audienceNumber(metric ? metric.events : null)));
-    row.appendChild(el("td", "num", audienceNumber(metric ? metric.visitors : null)));
-    body.appendChild(row);
+  EVENT_GROUPS.forEach(function (group) {
+    const body = el("tbody");
+    const groupRow = el("tr", "group-row");
+    const groupCell = scoped(el("th", null, group.label), "rowgroup");
+    groupCell.setAttribute("colspan", "3");
+    groupRow.appendChild(groupCell);
+    body.appendChild(groupRow);
+    group.events.forEach(function (name) {
+      const metric = byName[name];
+      // An event added after the range began reports its own, later coverage;
+      // one that covers none of the range is not yet tracked, never zero.
+      const own = metric && metric.coverage;
+      const notTracked = metric && metric.coverage === null && covered && covered.start;
+      const later = own && own.start && covered && covered.start && own.start > covered.start;
+      const row = el("tr");
+      row.appendChild(scoped(el("th", null, EVENT_LABELS[name] + (later ? " (since " + shortDay(own.start) + ")" : "")), "row"));
+      if (notTracked) {
+        row.appendChild(el("td", "num is-muted", "Not yet tracked"));
+        row.appendChild(el("td", "num is-muted", "Not yet tracked"));
+      } else {
+        row.appendChild(el("td", "num", audienceNumber(metric ? metric.events : null)));
+        row.appendChild(el("td", "num", audienceNumber(metric ? metric.visitors : null)));
+      }
+      body.appendChild(row);
+    });
+    table.appendChild(body);
   });
-  table.appendChild(body);
   details.appendChild(table);
   details.appendChild(el("p", "fine", "Verified event coverage: " + (covered && covered.start && covered.end ? rangeText(covered.start, covered.end) + " (UTC)" : "unavailable")));
   if (report && report.note) details.appendChild(el("p", "fine", report.note));
@@ -358,8 +398,12 @@ function renderDataTimeline() {
   const marks = [];
   series.forEach(function (s) {
     if (!isValidDay(s.coverage_start)) return;
+    // A source with several series (website page views and events) is marked
+    // where its earliest series began, not wherever the first one listed began.
     const label = seriesTimelineLabel(s);
-    if (!marks.some(function (m) { return m.label === label; })) marks.push({ day: s.coverage_start, label: label });
+    const known = marks.find(function (m) { return m.label === label; });
+    if (!known) marks.push({ day: s.coverage_start, label: label });
+    else if (s.coverage_start < known.day) known.day = s.coverage_start;
   });
   if (!marks.length || !dayZeroRange(state.dayZero)) { root.hidden = true; return; }
   root.hidden = false;
@@ -465,6 +509,7 @@ function renderSeries(payload, start, end) {
     titleRow.appendChild(infoDisclosure("About " + group.plane.label, group.plane.description));
     groupHeading.appendChild(titleRow);
     card.appendChild(groupHeading);
+    if (group.plane.key === "website") group.series.sort(websiteSeriesOrder);
     group.series.forEach(function (series) {
       const measure = el("article", "series-measure");
       const lastDay = series.latest_observation_date;
@@ -528,7 +573,19 @@ function seriesDisplayLabel(series) {
   const key = String(series.section || "").toLowerCase();
   if (key === "egress") return "Data served (storage egress)";
   if (key === "website" && /pageviews/i.test(String(series.key || series.label))) return "Page views";
+  if (key === "website" && eventSeriesName(series)) return EVENT_LABELS[eventSeriesName(series)];
   return series.label;
+}
+// Website charts: page views first, then the events in the order of the events
+// table, then any other series as the server listed them.
+function websiteSeriesOrder(a, b) {
+  const order = Object.keys(EVENT_LABELS);
+  function rank(series) {
+    if (/pageviews/i.test(String(series.key || ""))) return -1;
+    const name = eventSeriesName(series);
+    return name ? order.indexOf(name) : order.length;
+  }
+  return rank(a) - rank(b);
 }
 function valuesTable(series, buckets) {
   const details = disclosure("Show exact values (" + buckets.length + " periods)", "values");

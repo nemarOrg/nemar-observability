@@ -69,7 +69,7 @@ Not covered by a real capture, and why:
   runs on the captured rows against a catalog table that lists the dataset, and the public predicate
   runs as real SQL. Re-capture once a public dataset is embedded.
 - **Measured First-party figures.** The captured audience answers have `event_metrics` unconfigured
-  (`UMAMI_EVENTS_COVERAGE_START` is unset in production, and dev has no Umami vars: nemar-observability#99).
+  (they were captured before `UMAMI_EVENTS_COVERAGE_START` was set in production, 2026-09-29 in `wrangler.toml` since 2026-12-02, and dev has no Umami vars: nemar-observability#99).
   The extraction is tested on type-correct numbers and nulls shaped like the API's, not on a capture.
   Capture a measured `/audience` answer once coverage is set.
 - **The identity check of the admin drill-down.** A local HTTP server answers the one request the Worker
